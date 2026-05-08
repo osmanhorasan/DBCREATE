@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { exportAsCsv, exportAsJson, exportAsSql } from "./export.service";
-import { paramsExportSchema, sqlExportQuerySchema } from "./export.schema";
+import { exportAsCsv, exportAsJson, exportAsSql, streamCsvExport, streamSqlExport } from "./export.service";
+import { csvExportQuerySchema, paramsExportSchema, sqlExportQuerySchema } from "./export.schema";
 
 export const exportRouter = Router({ mergeParams: true });
 
@@ -21,12 +21,30 @@ exportRouter.get("/sql", async (req, res, next) => {
   try {
     const { projectId } = paramsExportSchema.parse(req.params);
     const query = sqlExportQuerySchema.parse(req.query);
-    const result = await exportAsSql(
-      projectId,
-      query.dialect,
-      query.withData ?? false,
-      query.dropIfExists ?? false,
-    );
+    const withData = query.withData ?? false;
+    const dropIfExists = query.dropIfExists ?? false;
+
+    if (query.stream) {
+      try {
+        const filename = `project-${projectId}-${query.dialect}.sql`;
+        res.setHeader("Content-Type", "application/sql; charset=utf-8");
+        if (query.download) {
+          res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        }
+        res.setHeader("Transfer-Encoding", "chunked");
+        for await (const chunk of streamSqlExport(projectId, query.dialect, withData, dropIfExists)) {
+          res.write(chunk);
+        }
+        return res.end();
+      } catch (error) {
+        if (error instanceof Error && error.message === "project_not_found") {
+          return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+        }
+        throw error;
+      }
+    }
+
+    const result = await exportAsSql(projectId, query.dialect, withData, dropIfExists);
     if (!result.ok) {
       return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
     }
@@ -45,6 +63,30 @@ exportRouter.get("/sql", async (req, res, next) => {
 exportRouter.get("/csv", async (req, res, next) => {
   try {
     const { projectId } = paramsExportSchema.parse(req.params);
+    const query = csvExportQuerySchema.parse(req.query);
+
+    if (query.stream) {
+      try {
+        const filename = query.tableId
+          ? `project-${projectId}-${query.tableId}.csv`
+          : `project-${projectId}.csv`;
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        if (query.download) {
+          res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        }
+        res.setHeader("Transfer-Encoding", "chunked");
+        for await (const chunk of streamCsvExport(projectId, query.tableId)) {
+          res.write(chunk);
+        }
+        return res.end();
+      } catch (error) {
+        if (error instanceof Error && error.message === "project_not_found") {
+          return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+        }
+        throw error;
+      }
+    }
+
     const result = await exportAsCsv(projectId);
     if (!result.ok) {
       return res.status(404).json({ ok: false, error: "Proje bulunamadi." });

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import cors from "cors";
 import morgan from "morgan";
 import rateLimit from "express-rate-limit";
 import swaggerUi from "swagger-ui-express";
@@ -9,6 +10,15 @@ import { schemaRouter } from "./modules/schema/schema.routes";
 import { dataRouter } from "./modules/data/data.routes";
 import { exportRouter } from "./modules/export/export.routes";
 import { metaRouter } from "./modules/meta/meta.routes";
+import { authRouter } from "./modules/auth/auth.routes";
+import { auditRouter } from "./modules/audit/audit.routes";
+import { auditMiddleware } from "./modules/audit/audit.middleware";
+import { backupExportRouter, backupRestoreRouter } from "./modules/backup/backup.routes";
+import { templatesRouter } from "./modules/templates/templates.routes";
+import { snapshotsRouter } from "./modules/snapshots/snapshots.routes";
+import { attachUserFromToken } from "./modules/auth/auth.middleware";
+import { requireProjectAccess } from "./modules/project/project.middleware";
+import { cleanupExpiredTokens } from "./modules/auth/auth.service";
 import { getDb } from "./db/sqlite";
 import { env } from "./config/env";
 import { openApiDocument } from "./openapi";
@@ -18,20 +28,28 @@ import { fail } from "./shared/response";
 
 export const createApp = async () => {
   await getDb();
+  await cleanupExpiredTokens().catch(() => undefined);
 
   const app = express();
   const apiKey = env.apiKey;
 
+  app.use(
+    cors({
+      origin: true,
+      credentials: false,
+      exposedHeaders: ["Content-Disposition"],
+    }),
+  );
   app.use(morgan("dev"));
   app.use(
     rateLimit({
       windowMs: 60 * 1000,
-      max: 300,
+      max: 600,
       standardHeaders: true,
       legacyHeaders: false,
     }),
   );
-  app.use(express.json());
+  app.use(express.json({ limit: "25mb" }));
 
   app.use((req, res, next) => {
     if (req.path === "/health") {
@@ -39,9 +57,7 @@ export const createApp = async () => {
     }
 
     if (!apiKey) {
-      return res.status(500).json({
-        ...fail("API_KEY tanimli degil. Ortam degiskenine API_KEY ekleyin."),
-      });
+      return res.status(500).json(fail("API_KEY tanimli degil. Ortam degiskenine API_KEY ekleyin."));
     }
 
     const incomingApiKey = req.header("x-api-key");
@@ -52,12 +68,21 @@ export const createApp = async () => {
     return next();
   });
 
+  app.use(attachUserFromToken);
+  app.use(auditMiddleware);
+
   app.get("/", (_req, res) => {
     res.json({
       ok: true,
       message: "No-code DB API hazir.",
       endpoints: [
         "GET /health",
+        "POST /api/auth/register",
+        "POST /api/auth/login",
+        "POST /api/auth/logout",
+        "POST /api/auth/refresh",
+        "GET /api/auth/me",
+        "PATCH /api/auth/me/password",
         "GET /api/projects",
         "POST /api/projects",
         "GET /api/projects/:projectId",
@@ -71,11 +96,22 @@ export const createApp = async () => {
         "POST /api/projects/:projectId/tables/:tableId/indexes",
         "GET /api/projects/:projectId/tables/:tableId/rows",
         "POST /api/projects/:projectId/tables/:tableId/rows",
+        "POST /api/projects/:projectId/tables/:tableId/rows/bulk",
+        "POST /api/projects/:projectId/tables/:tableId/rows/bulk-delete",
+        "POST /api/projects/:projectId/tables/:tableId/rows/search",
         "GET /api/projects/:projectId/tables/relations/all",
         "POST /api/projects/:projectId/tables/relations/all",
+        "GET /api/projects/:projectId/snapshots",
+        "POST /api/projects/:projectId/snapshots",
+        "POST /api/projects/:projectId/snapshots/:snapshotId/restore",
+        "GET /api/projects/:projectId/backup?download=true",
+        "POST /api/projects/restore",
+        "GET /api/templates",
+        "POST /api/templates/projects/from-template",
         "GET /api/projects/:projectId/export/json",
-        "GET /api/projects/:projectId/export/csv",
-        "GET /api/projects/:projectId/export/sql?dialect=sqlite&withData=true&dropIfExists=true",
+        "GET /api/projects/:projectId/export/csv?stream=true&download=true&tableId=...",
+        "GET /api/projects/:projectId/export/sql?dialect=sqlite&withData=true&dropIfExists=true&stream=true&download=true",
+        "GET /api/audit",
         "GET /api/meta/types?dialect=sqlite",
         "GET /api/meta/relation-actions",
         "GET /api/docs",
@@ -88,10 +124,16 @@ export const createApp = async () => {
   });
   app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
+  app.use("/api/auth", authRouter);
+  app.use("/api/templates", templatesRouter);
+  app.use("/api/projects/restore", backupRestoreRouter);
+  app.use("/api/audit", auditRouter);
   app.use("/api/projects", projectRouter);
-  app.use("/api/projects/:projectId/tables", schemaRouter);
-  app.use("/api/projects/:projectId/tables/:tableId/rows", dataRouter);
-  app.use("/api/projects/:projectId/export", exportRouter);
+  app.use("/api/projects/:projectId/backup", requireProjectAccess, backupExportRouter);
+  app.use("/api/projects/:projectId/snapshots", requireProjectAccess, snapshotsRouter);
+  app.use("/api/projects/:projectId/tables/:tableId/rows", requireProjectAccess, dataRouter);
+  app.use("/api/projects/:projectId/tables", requireProjectAccess, schemaRouter);
+  app.use("/api/projects/:projectId/export", requireProjectAccess, exportRouter);
   app.use("/api/meta", metaRouter);
 
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

@@ -1,0 +1,24 @@
+{
+  "name": "dbcreate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DBCreate Studio - no-code lokal veritabani API + UI monorepo",
+  "scripts": {
+    "install:all": "npm install && npm --prefix packages/sdk install && npm --prefix backend install && npm --prefix frontend install",
+    "build:sdk": "npm --prefix packages/sdk run build",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "build": "npm run build:sdk && npm run build:backend && npm run build:frontend",
+    "dev:sdk": "npm --prefix packages/sdk run dev",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev": "concurrently --prefix \"[{name}]\" --names \"sdk,api,web\" --prefix-colors \"cyan,green,magenta\" \"npm run dev:sdk\" \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "test": "npm --prefix backend test",
+    "start": "npm --prefix backend run start",
+    "clean": "rimraf backend/dist frontend/dist packages/sdk/dist"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "rimraf": "^6.0.1"
+  }
+}

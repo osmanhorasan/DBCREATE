@@ -8,8 +8,33 @@ Bu dokuman, masaustu uygulamanin lokal API ile nasil konusacagini adim adim anla
 - Tum isteklerde header:
   - `x-api-key: <API_KEY>`
   - `Content-Type: application/json`
+  - (Opsiyonel) `Authorization: Bearer <token>` -> kullanici scope'u
 
-Not: `API_KEY` degeri backend tarafinda `.env` dosyasindaki `API_KEY` ile ayni olmalidir.
+Not: `API_KEY` degeri backend tarafinda `.env` dosyasindaki `API_KEY` ile ayni olmalidir. Token gonderilmediginde anonim mod calisir; bu modda olusturulan projeler herhangi bir kullaniciya bagli degildir.
+
+---
+
+## 1.1) Auth (Cok Kullanicili Mod)
+
+Kullanici bazli proje izolasyonu icin auth uclari:
+
+- `POST /api/auth/register` -> `{ email, password }` (min 8 karakter)
+  - Cevap: `{ user, token, expiresAt }`
+- `POST /api/auth/login` -> `{ email, password }`
+  - Cevap: `{ user, token, expiresAt }`
+- `POST /api/auth/refresh` -> Bearer token gonderin, eskisi gecersiz olur ve yeni token doner
+- `POST /api/auth/logout` -> Bearer token gonderin, ilgili token gecersiz olur
+- `GET /api/auth/me` -> aktif token sahibinin profili
+
+Token TTL'i `.env` icindeki `TOKEN_TTL_SECONDS` ile ayarlanabilir (varsayilan 30 gun). Surenin dolmasina yakin UI'da `refresh` cagrisi yapip yeni tokeni saklayin.
+
+Tokeni `Authorization: Bearer <token>` header'i olarak ekleyin. Bu header gonderilirse:
+
+- `GET /api/projects` sadece o kullaniciya ait projeleri dondurur
+- `POST /api/projects` projeyi o kullaniciya bagli olarak olusturur
+- Diger kullanicilarin projelerine ulasmak `404` doner
+
+Token yokken (sadece `x-api-key`) anonim projeler (`user_id IS NULL`) gorunur ve olusturulur. Bu sayede tek kullanicili masaustu uygulamasi token'siz de calisabilir.
 
 ---
 
@@ -164,6 +189,41 @@ Destekli filtre operatorleri:
 - `contains`, `startsWith`, `endsWith`
 - `gt`, `gte`, `lt`, `lte`
 
+## 3.5.1 Coklu Kosullu Arama (`POST /rows/search`)
+
+Daha karmasik filtreler icin (AND/OR ic ice, coklu sort) bu uctan istek at.
+
+### Istek
+`POST /api/projects/:projectId/tables/:tableId/rows/search`
+
+```json
+{
+  "limit": 50,
+  "offset": 0,
+  "sort": [
+    { "field": "score", "dir": "desc" },
+    { "field": "email", "dir": "asc" }
+  ],
+  "filter": {
+    "logic": "and",
+    "conditions": [
+      { "field": "is_active", "op": "eq", "value": true },
+      {
+        "logic": "or",
+        "conditions": [
+          { "field": "email", "op": "contains", "value": "test" },
+          { "field": "score", "op": "gte", "value": 80 }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Desteklenen operatorler: `eq`, `ne`, `contains`, `startsWith`, `endsWith`, `gt`, `gte`, `lt`, `lte`, `in` (value: array), `isNull`, `isNotNull` (value gerekmez).
+
+`logic` her dugumde `"and"` veya `"or"` olabilir; gruplar ic ice yazilabilir.
+
 ---
 
 ## 4) Export Akisi
@@ -191,6 +251,81 @@ Her tablo icin CSV metnini dizi halinde doner (`files[]`).
 `GET /api/projects/:projectId/export/sql?dialect=mysql&withData=true&download=true`
 
 Bu modda API `application/sql` doner.
+
+## 4.4 Stream Export (Buyuk veri)
+
+Buyuk projelerde bellek kullanimini dusurmek icin streaming modu var:
+
+- SQL stream:
+  `GET /api/projects/:projectId/export/sql?dialect=postgres&withData=true&stream=true&download=true`
+- CSV stream (tum tablolar):
+  `GET /api/projects/:projectId/export/csv?stream=true&download=true`
+- CSV stream (tek tablo):
+  `GET /api/projects/:projectId/export/csv?stream=true&download=true&tableId=<uuid>`
+
+Stream modunda backend `Transfer-Encoding: chunked` ile veriyi partlar halinde yazar (200 satir/iterasyon). Frontend dilersen `fetch` ile `body.getReader()` kullanip ilerlemeyi UI'da gosterebilir.
+
+---
+
+## 4.5 Bulk Row Insert
+
+Buyuk veri girisleri icin tek istekte 5000'e kadar satir:
+
+`POST /api/projects/:projectId/tables/:tableId/rows/bulk`
+
+```json
+{
+  "rows": [
+    { "name": "A", "stock": 1 },
+    { "name": "B", "stock": 2 }
+  ],
+  "continueOnError": true
+}
+```
+
+`continueOnError=true` ise hatali satirlari atlayip basariliylari yazar. `false` (varsayilan) ise tek bir satir bile bozuksa transaction rollback olur.
+
+Cevap: `{ data: { inserted: [...], failed: [...] }, meta: { insertedCount, failedCount } }`
+
+---
+
+## 4.6 Backup / Restore (Tum Proje)
+
+- `GET /api/projects/:projectId/backup` -> JSON yedek payload (tablolar, satirlar, indexler, relation'lar)
+- `GET /api/projects/:projectId/backup?download=true` -> dosya indirme
+- `POST /api/projects/restore` body: `{ payload, newName? }` -> yeni proje olusturur
+
+Yedek `version: 1` formatinda. UI'da "yedek al" / "yedek yukle" butonlarinda dogrudan kullanilabilir.
+
+---
+
+## 4.7 Schema Snapshots
+
+Proje icinde anlik kopyalar:
+
+- `GET  /api/projects/:projectId/snapshots` -> liste
+- `POST /api/projects/:projectId/snapshots` -> `{ name }` ile yeni snapshot
+- `GET  /api/projects/:projectId/snapshots/:snapshotId` -> tek snapshot detayi (payload dahil)
+- `DELETE /api/projects/:projectId/snapshots/:snapshotId`
+- `POST /api/projects/:projectId/snapshots/:snapshotId/restore` -> snapshot'tan yeni proje olusturur
+
+UI'da "schema versiyonu" ya da "geri al" butonlari icin uygundur.
+
+---
+
+## 4.8 Templates (Hazir Sablonlar)
+
+- `GET /api/templates` -> `[{ key, name, description }]`
+  - Mevcut: `blank`, `blog`, `crm`, `ecommerce`
+- `POST /api/templates/projects/from-template` body: `{ template, name }` -> yeni proje olusturur
+
+---
+
+## 4.9 Audit Log
+
+`GET /api/audit?limit=50&offset=0&projectId=...&resource=...&action=...`
+
+Token zorunludur. Sadece kendi olaylarini gorursun: kim, ne zaman, hangi kaynaga ne yapti.
 
 OpenAPI dokumani:
 `GET /api/docs`

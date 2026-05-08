@@ -1,0 +1,84 @@
+import { lazy, Suspense } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AppShell } from "@/components/layout/AppShell";
+import { Toaster } from "sonner";
+
+const LoginPage = lazy(() =>
+  import("@/pages/LoginPage").then((m) => ({ default: m.LoginPage })),
+);
+const RegisterPage = lazy(() =>
+  import("@/pages/RegisterPage").then((m) => ({ default: m.RegisterPage })),
+);
+const ProjectsPage = lazy(() =>
+  import("@/pages/ProjectsPage").then((m) => ({ default: m.ProjectsPage })),
+);
+const ProjectDetailPage = lazy(() =>
+  import("@/pages/ProjectDetailPage").then((m) => ({ default: m.ProjectDetailPage })),
+);
+const RowsPage = lazy(() =>
+  import("@/pages/RowsPage").then((m) => ({ default: m.RowsPage })),
+);
+const TemplatesPage = lazy(() =>
+  import("@/pages/TemplatesPage").then((m) => ({ default: m.TemplatesPage })),
+);
+const AuditPage = lazy(() =>
+  import("@/pages/AuditPage").then((m) => ({ default: m.AuditPage })),
+);
+const SettingsPage = lazy(() =>
+  import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const SnapshotsPage = lazy(() =>
+  import("@/pages/SnapshotsPage").then((m) => ({ default: m.SnapshotsPage })),
+);
+const ExportPage = lazy(() =>
+  import("@/pages/ExportPage").then((m) => ({ default: m.ExportPage })),
+);
+const RelationsPage = lazy(() =>
+  import("@/pages/RelationsPage").then((m) => ({ default: m.RelationsPage })),
+);
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false },
+  },
+});
+
+function RouteFallback() {
+  return (
+    <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+      Yukleniyor...
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route element={<AppShell />}>
+              <Route path="/projects" element={<ProjectsPage />} />
+              <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+              <Route path="/projects/:projectId/snapshots" element={<SnapshotsPage />} />
+              <Route path="/projects/:projectId/relations" element={<RelationsPage />} />
+              <Route path="/projects/:projectId/export" element={<ExportPage />} />
+              <Route
+                path="/projects/:projectId/tables/:tableId/rows"
+                element={<RowsPage />}
+              />
+              <Route path="/templates" element={<TemplatesPage />} />
+              <Route path="/audit" element={<AuditPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/projects" replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+      <Toaster richColors position="top-right" />
+    </QueryClientProvider>
+  );
+}

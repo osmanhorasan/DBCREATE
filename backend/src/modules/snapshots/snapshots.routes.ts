@@ -1,0 +1,92 @@
+import { Router } from "express";
+import { z } from "zod";
+import {
+  createSnapshot,
+  deleteSnapshot,
+  getSnapshot,
+  listSnapshots,
+  restoreSnapshot,
+} from "./snapshots.service";
+import { getUserScope } from "../auth/auth.middleware";
+import { fail, ok } from "../../shared/response";
+
+export const snapshotsRouter = Router({ mergeParams: true });
+
+const paramsProject = z.object({ projectId: z.string().uuid() });
+const paramsSnapshot = z.object({
+  projectId: z.string().uuid(),
+  snapshotId: z.string().uuid(),
+});
+
+const createBody = z.object({
+  name: z.string().trim().min(1).max(120),
+});
+
+const restoreBody = z.object({
+  newName: z.string().trim().min(1).max(120).optional(),
+});
+
+snapshotsRouter.get("/", async (req, res, next) => {
+  try {
+    const { projectId } = paramsProject.parse(req.params);
+    const data = await listSnapshots(projectId);
+    return res.json(ok(data));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+snapshotsRouter.post("/", async (req, res, next) => {
+  try {
+    const { projectId } = paramsProject.parse(req.params);
+    const body = createBody.parse(req.body);
+    const scope = getUserScope(req);
+    const result = await createSnapshot(projectId, scope, body.name);
+    if (!result.ok) {
+      return res.status(404).json(fail("Proje bulunamadi."));
+    }
+    return res.status(201).json(ok(result.data));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+snapshotsRouter.get("/:snapshotId", async (req, res, next) => {
+  try {
+    const { projectId, snapshotId } = paramsSnapshot.parse(req.params);
+    const snap = await getSnapshot(projectId, snapshotId);
+    if (!snap) return res.status(404).json(fail("Snapshot bulunamadi."));
+    return res.json(ok(snap));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+snapshotsRouter.delete("/:snapshotId", async (req, res, next) => {
+  try {
+    const { projectId, snapshotId } = paramsSnapshot.parse(req.params);
+    const deleted = await deleteSnapshot(projectId, snapshotId);
+    if (!deleted) return res.status(404).json(fail("Snapshot bulunamadi."));
+    return res.json(ok(null));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+snapshotsRouter.post("/:snapshotId/restore", async (req, res, next) => {
+  try {
+    const { projectId, snapshotId } = paramsSnapshot.parse(req.params);
+    const body = restoreBody.parse(req.body ?? {});
+    const scope = getUserScope(req);
+    const result = await restoreSnapshot(projectId, snapshotId, scope, body.newName);
+    if (!result.ok) {
+      if (result.reason === "snapshot_not_found") {
+        return res.status(404).json(fail("Snapshot bulunamadi."));
+      }
+      return res.status(400).json(fail("Snapshot geri yuklenemedi."));
+    }
+    return res.status(201).json(ok(result.data));
+  } catch (error) {
+    return next(error);
+  }
+});

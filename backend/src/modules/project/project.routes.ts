@@ -8,6 +8,8 @@ import {
   updateProjectName,
 } from "./project.service";
 import { createProjectSchema, updateProjectSchema } from "./project.schema";
+import { getUserScope } from "../auth/auth.middleware";
+import { fail, ok } from "../../shared/response";
 
 const paramsSchema = z.object({
   projectId: z.string().uuid(),
@@ -15,10 +17,11 @@ const paramsSchema = z.object({
 
 export const projectRouter = Router();
 
-projectRouter.get("/", async (_req, res, next) => {
+projectRouter.get("/", async (req, res, next) => {
   try {
-    const data = await listProjects();
-    res.json({ ok: true, data });
+    const scope = getUserScope(req);
+    const data = await listProjects(scope);
+    res.json(ok(data));
   } catch (error) {
     next(error);
   }
@@ -27,13 +30,14 @@ projectRouter.get("/", async (_req, res, next) => {
 projectRouter.get("/:projectId", async (req, res, next) => {
   try {
     const { projectId } = paramsSchema.parse(req.params);
-    const project = await getProjectById(projectId);
+    const scope = getUserScope(req);
+    const project = await getProjectById(projectId, scope);
 
     if (!project) {
-      return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+      return res.status(404).json(fail("Proje bulunamadi."));
     }
 
-    return res.json({ ok: true, data: project });
+    return res.json(ok(project));
   } catch (error) {
     return next(error);
   }
@@ -42,8 +46,9 @@ projectRouter.get("/:projectId", async (req, res, next) => {
 projectRouter.post("/", async (req, res, next) => {
   try {
     const body = createProjectSchema.parse(req.body);
-    const project = await createProject(body.name);
-    res.status(201).json({ ok: true, data: project });
+    const scope = getUserScope(req);
+    const project = await createProject(body.name, scope);
+    res.status(201).json(ok(project));
   } catch (error) {
     next(error);
   }
@@ -53,14 +58,15 @@ projectRouter.patch("/:projectId", async (req, res, next) => {
   try {
     const { projectId } = paramsSchema.parse(req.params);
     const body = updateProjectSchema.parse(req.body);
-    const updated = await updateProjectName(projectId, body.name);
+    const scope = getUserScope(req);
+    const updated = await updateProjectName(projectId, body.name, scope);
 
     if (!updated) {
-      return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+      return res.status(404).json(fail("Proje bulunamadi."));
     }
 
-    const project = await getProjectById(projectId);
-    return res.json({ ok: true, data: project });
+    const project = await getProjectById(projectId, scope);
+    return res.json(ok(project));
   } catch (error) {
     return next(error);
   }
@@ -69,13 +75,14 @@ projectRouter.patch("/:projectId", async (req, res, next) => {
 projectRouter.delete("/:projectId", async (req, res, next) => {
   try {
     const { projectId } = paramsSchema.parse(req.params);
-    const deleted = await deleteProject(projectId);
+    const scope = getUserScope(req);
+    const deleted = await deleteProject(projectId, scope);
 
     if (!deleted) {
-      return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+      return res.status(404).json(fail("Proje bulunamadi."));
     }
 
-    return res.json({ ok: true });
+    return res.json(ok(null));
   } catch (error) {
     return next(error);
   }

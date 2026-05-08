@@ -1,0 +1,680 @@
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "react-router-dom";
+import { toast } from "sonner";
+import { useApi } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import type { Column, Relation, Table } from "@dbcreate/client";
+import { ArrowLeft, ArrowRight, Link2, Plus, Trash2 } from "lucide-react";
+
+const FALLBACK_ACTIONS = [
+  "NO ACTION",
+  "RESTRICT",
+  "CASCADE",
+  "SET NULL",
+  "SET DEFAULT",
+] as const;
+
+type RelationForm = {
+  sourceTableId: string;
+  sourceColumnId: string;
+  targetTableId: string;
+  targetColumnId: string;
+  onDeleteAction: string;
+  onUpdateAction: string;
+};
+
+type CanvasPosition = { x: number; y: number };
+type DragState = { tableId: string; dx: number; dy: number } | null;
+
+const CARD_WIDTH = 260;
+const HEADER_HEIGHT = 54;
+const ROW_HEIGHT = 30;
+const CARD_GAP_X = 310;
+const CARD_GAP_Y = 260;
+const CANVAS_PADDING = 24;
+
+const emptyForm: RelationForm = {
+  sourceTableId: "",
+  sourceColumnId: "",
+  targetTableId: "",
+  targetColumnId: "",
+  onDeleteAction: "NO ACTION",
+  onUpdateAction: "NO ACTION",
+};
+
+export function RelationsPage() {
+  const { projectId = "" } = useParams<{ projectId: string }>();
+  const api = useApi();
+  const qc = useQueryClient();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState<RelationForm>(emptyForm);
+  const [positions, setPositions] = useState<Record<string, CanvasPosition>>({});
+  const [dragging, setDragging] = useState<DragState>(null);
+
+  const tablesQ = useQuery({
+    queryKey: ["tables", projectId],
+    queryFn: () => api.tables.list(projectId),
+  });
+
+  const relationsQ = useQuery({
+    queryKey: ["relations", projectId],
+    queryFn: () => api.relations.list(projectId),
+  });
+
+  const actionsQ = useQuery({
+    queryKey: ["relation-actions"],
+    queryFn: () => api.meta.relationActions(),
+  });
+
+  const sourceColumnsQ = useQuery({
+    queryKey: ["columns", projectId, form.sourceTableId],
+    queryFn: () => api.columns.list(projectId, form.sourceTableId),
+    enabled: !!form.sourceTableId,
+  });
+
+  const targetColumnsQ = useQuery({
+    queryKey: ["columns", projectId, form.targetTableId],
+    queryFn: () => api.columns.list(projectId, form.targetTableId),
+    enabled: !!form.targetTableId,
+  });
+
+  const createMut = useMutation({
+    mutationFn: () =>
+      api.relations.create(projectId, {
+        sourceTableId: form.sourceTableId,
+        sourceColumnId: form.sourceColumnId,
+        targetTableId: form.targetTableId,
+        targetColumnId: form.targetColumnId,
+        onDeleteAction: form.onDeleteAction,
+        onUpdateAction: form.onUpdateAction,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["relations", projectId] });
+      setCreateOpen(false);
+      setForm(emptyForm);
+      toast.success("Iliski olusturuldu");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Iliski olusturulamadi"),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => api.relations.delete(projectId, id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["relations", projectId] });
+      toast.success("Iliski silindi");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Iliski silinemedi"),
+  });
+
+  const allColumnsQs = useQueries({
+    queries: (tablesQ.data ?? []).map((t) => ({
+      queryKey: ["columns", projectId, t.id],
+      queryFn: () => api.columns.list(projectId, t.id),
+    })),
+  });
+
+  const tableNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const t of tablesQ.data ?? []) map.set(t.id, t.name);
+    return map;
+  }, [tablesQ.data]);
+
+  const columnNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const q of allColumnsQs) {
+      for (const col of q.data ?? []) map.set(col.id, col.name);
+    }
+    return map;
+  }, [allColumnsQs]);
+
+  const columnsByTableId = useMemo(() => {
+    const map = new Map<string, Column[]>();
+    (tablesQ.data ?? []).forEach((table, index) => {
+      map.set(table.id, allColumnsQs[index]?.data ?? []);
+    });
+    return map;
+  }, [tablesQ.data, allColumnsQs]);
+
+  const sourceColumnIds = useMemo(
+    () => new Set((relationsQ.data ?? []).map((rel) => rel.sourceColumnId)),
+    [relationsQ.data],
+  );
+
+  const targetColumnIds = useMemo(
+    () => new Set((relationsQ.data ?? []).map((rel) => rel.targetColumnId)),
+    [relationsQ.data],
+  );
+
+  const actions = actionsQ.data ?? FALLBACK_ACTIONS;
+
+  const positionKey = `dbcreate.er.positions.${projectId}`;
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(positionKey);
+      if (stored) setPositions(JSON.parse(stored));
+    } catch {
+      // ignore localStorage parse errors
+    }
+  }, [positionKey]);
+
+  useEffect(() => {
+    if (!tablesQ.data || tablesQ.data.length === 0) return;
+    setPositions((current) => {
+      let changed = false;
+      const next = { ...current };
+      tablesQ.data.forEach((table, index) => {
+        if (!next[table.id]) {
+          changed = true;
+          next[table.id] = {
+            x: CANVAS_PADDING + (index % 3) * CARD_GAP_X,
+            y: CANVAS_PADDING + Math.floor(index / 3) * CARD_GAP_Y,
+          };
+        }
+      });
+      return changed ? next : current;
+    });
+  }, [tablesQ.data]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(positionKey, JSON.stringify(positions));
+    } catch {
+      // ignore quota errors
+    }
+  }, [positionKey, positions]);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (event: PointerEvent) => {
+      setPositions((current) => ({
+        ...current,
+        [dragging.tableId]: {
+          x: Math.max(CANVAS_PADDING, event.clientX - dragging.dx),
+          y: Math.max(CANVAS_PADDING, event.clientY - dragging.dy),
+        },
+      }));
+    };
+    const onUp = () => setDragging(null);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [dragging]);
+
+  const columnIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const columns of columnsByTableId.values()) {
+      columns.forEach((column, index) => map.set(column.id, index));
+    }
+    return map;
+  }, [columnsByTableId]);
+
+  const canvasSize = useMemo(() => {
+    let width = 900;
+    let height = 420;
+    for (const table of tablesQ.data ?? []) {
+      const pos = positions[table.id];
+      if (!pos) continue;
+      const rowCount = columnsByTableId.get(table.id)?.length ?? 0;
+      width = Math.max(width, pos.x + CARD_WIDTH + CANVAS_PADDING);
+      height = Math.max(height, pos.y + HEADER_HEIGHT + Math.max(rowCount, 1) * ROW_HEIGHT + CANVAS_PADDING);
+    }
+    return { width, height };
+  }, [columnsByTableId, positions, tablesQ.data]);
+
+  const resetPositions = () => {
+    const next: Record<string, CanvasPosition> = {};
+    (tablesQ.data ?? []).forEach((table, index) => {
+      next[table.id] = {
+        x: CANVAS_PADDING + (index % 3) * CARD_GAP_X,
+        y: CANVAS_PADDING + Math.floor(index / 3) * CARD_GAP_Y,
+      };
+    });
+    setPositions(next);
+  };
+
+  return (
+    <div className="p-6">
+      <Link
+        to={`/projects/${projectId}`}
+        className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-(--color-foreground)"
+      >
+        <ArrowLeft className="h-3 w-3" />
+        Tablolara don
+      </Link>
+      <div className="mb-4 flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-semibold">Iliskiler</h2>
+          <p className="text-xs text-muted-foreground">
+            Kaynak kolondan hedef kolona foreign key. Export edilen SQL'e yansir.
+          </p>
+        </div>
+        <Button
+          onClick={() => {
+            setForm(emptyForm);
+            setCreateOpen(true);
+          }}
+          disabled={(tablesQ.data?.length ?? 0) < 1}
+        >
+          <Plus className="h-4 w-4" />
+          Yeni iliski
+        </Button>
+      </div>
+
+      <Card className="mb-4 overflow-hidden">
+        <div className="flex items-center justify-between border-b px-4 py-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Link2 className="h-4 w-4 text-primary" />
+              Interaktif ER gorunumu
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Tablo kartlarini surukle; foreign key baglantilari SVG cizgileriyle takip edilir.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={resetPositions}>
+            Pozisyonlari sifirla
+          </Button>
+        </div>
+
+        <div className="overflow-auto bg-muted/20">
+          <div
+            className="relative"
+            style={{ width: canvasSize.width, height: canvasSize.height, minHeight: 420 }}
+          >
+            <svg
+              className="pointer-events-none absolute inset-0"
+              width={canvasSize.width}
+              height={canvasSize.height}
+            >
+              <defs>
+                <marker
+                  id="fk-arrow"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 0 L 10 5 L 0 10 z" className="fill-primary" />
+                </marker>
+              </defs>
+              {(relationsQ.data ?? []).map((rel) => {
+                const source = getColumnAnchor(rel.sourceTableId, rel.sourceColumnId, positions, columnIndexById);
+                const target = getColumnAnchor(rel.targetTableId, rel.targetColumnId, positions, columnIndexById);
+                if (!source || !target) return null;
+                const sourceOnLeft = source.x > target.x;
+                const x1 = sourceOnLeft ? source.x : source.x + CARD_WIDTH;
+                const x2 = sourceOnLeft ? target.x + CARD_WIDTH : target.x;
+                const y1 = source.y;
+                const y2 = target.y;
+                const mid = Math.max(60, Math.abs(x2 - x1) / 2);
+                const c1 = sourceOnLeft ? x1 - mid : x1 + mid;
+                const c2 = sourceOnLeft ? x2 + mid : x2 - mid;
+                return (
+                  <path
+                    key={rel.id}
+                    d={`M ${x1} ${y1} C ${c1} ${y1}, ${c2} ${y2}, ${x2} ${y2}`}
+                    className="fill-none stroke-primary"
+                    strokeWidth="2"
+                    strokeOpacity="0.75"
+                    markerEnd="url(#fk-arrow)"
+                  />
+                );
+              })}
+            </svg>
+
+            {(tablesQ.data ?? []).map((table) => {
+              const pos = positions[table.id] ?? { x: CANVAS_PADDING, y: CANVAS_PADDING };
+              const columns = columnsByTableId.get(table.id) ?? [];
+              return (
+                <div
+                  key={table.id}
+                  data-er-card="true"
+                  className="absolute overflow-hidden rounded-lg border bg-card shadow-sm"
+                  style={{ left: pos.x, top: pos.y, width: CARD_WIDTH }}
+                >
+                  <button
+                    type="button"
+                    className="flex w-full cursor-grab items-center justify-between border-b bg-muted/40 px-3 py-2 text-left active:cursor-grabbing"
+                    onPointerDown={(event) => {
+                      const rect = event.currentTarget.closest("[data-er-card]")?.getBoundingClientRect();
+                      if (!rect) return;
+                      setDragging({
+                        tableId: table.id,
+                        dx: event.clientX - rect.left,
+                        dy: event.clientY - rect.top,
+                      });
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold">{table.name}</div>
+                      <div className="text-[11px] text-muted-foreground">{columns.length} kolon</div>
+                    </div>
+                    <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      drag
+                    </span>
+                  </button>
+                  <div className="max-h-60 overflow-auto p-2">
+                    {columns.length === 0 && (
+                      <div className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+                        Kolon yok
+                      </div>
+                    )}
+                    {columns.map((column) => {
+                      const isFkSource = sourceColumnIds.has(column.id);
+                      const isFkTarget = targetColumnIds.has(column.id);
+                      return (
+                        <div
+                          key={column.id}
+                          className="mb-1 flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-accent/50"
+                        >
+                          <div className="min-w-0">
+                            <span className="truncate font-medium">{column.name}</span>
+                            <span className="ml-1 text-muted-foreground">({column.type})</span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {column.isPrimary && (
+                              <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] text-primary-foreground">
+                                PK
+                              </span>
+                            )}
+                            {isFkSource && (
+                              <span className="rounded bg-accent px-1.5 py-0.5 text-[10px]">
+                                FK
+                              </span>
+                            )}
+                            {isFkTarget && (
+                              <span className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                REF
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {(relationsQ.data?.length ?? 0) > 0 && (
+          <div className="border-t p-4">
+            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Baglantilar
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {relationsQ.data?.map((rel) => (
+                <div
+                  key={rel.id}
+                  className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs"
+                >
+                  <span className="font-medium">
+                    {tableNameById.get(rel.sourceTableId) ?? rel.sourceTableId}
+                    <span className="text-muted-foreground">.</span>
+                    <span className="text-primary">
+                      {columnNameById.get(rel.sourceColumnId) ?? rel.sourceColumnId}
+                    </span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="font-medium">
+                    {tableNameById.get(rel.targetTableId) ?? rel.targetTableId}
+                    <span className="text-muted-foreground">.</span>
+                    <span className="text-primary">
+                      {columnNameById.get(rel.targetColumnId) ?? rel.targetColumnId}
+                    </span>
+                  </span>
+                  <code className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
+                    DELETE {rel.onDeleteAction}
+                  </code>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card className="overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="border-b border-border bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground">
+            <tr>
+              <th className="px-4 py-2 text-left">Kaynak</th>
+              <th className="px-4 py-2 text-left"></th>
+              <th className="px-4 py-2 text-left">Hedef</th>
+              <th className="px-4 py-2 text-left">ON DELETE</th>
+              <th className="px-4 py-2 text-left">ON UPDATE</th>
+              <th className="px-4 py-2 text-right"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {relationsQ.data?.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  <Link2 className="mx-auto mb-2 h-6 w-6" />
+                  Henuz iliski tanimlanmadi.
+                </td>
+              </tr>
+            )}
+            {relationsQ.data?.map((rel: Relation) => (
+              <tr key={rel.id} className="border-b border-(--color-border) last:border-0">
+                <td className="px-4 py-2 font-medium">
+                  {tableNameById.get(rel.sourceTableId) ?? rel.sourceTableId}
+                  <span className="text-muted-foreground">.</span>
+                  <span className="text-primary">
+                    {columnNameById.get(rel.sourceColumnId) ?? rel.sourceColumnId}
+                  </span>
+                </td>
+                <td className="px-4 py-2 text-muted-foreground">
+                  <ArrowRight className="h-4 w-4" />
+                </td>
+                <td className="px-4 py-2 font-medium">
+                  {tableNameById.get(rel.targetTableId) ?? rel.targetTableId}
+                  <span className="text-muted-foreground">.</span>
+                  <span className="text-primary">
+                    {columnNameById.get(rel.targetColumnId) ?? rel.targetColumnId}
+                  </span>
+                </td>
+                <td className="px-4 py-2 text-xs">
+                  <code className="rounded bg-muted px-1.5 py-0.5">
+                    {rel.onDeleteAction}
+                  </code>
+                </td>
+                <td className="px-4 py-2 text-xs">
+                  <code className="rounded bg-muted px-1.5 py-0.5">
+                    {rel.onUpdateAction}
+                  </code>
+                </td>
+                <td className="px-4 py-2 text-right">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => {
+                      if (confirm("Iliski silinsin mi?")) deleteMut.mutate(rel.id);
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+
+      <Dialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title="Yeni iliski"
+        description="Kaynak kolonun degeri hedef kolona FK olarak baglanir."
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (
+              form.sourceTableId &&
+              form.sourceColumnId &&
+              form.targetTableId &&
+              form.targetColumnId
+            ) {
+              createMut.mutate();
+            }
+          }}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label>Kaynak tablo</Label>
+              <Select
+                value={form.sourceTableId}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    sourceTableId: e.target.value,
+                    sourceColumnId: "",
+                  })
+                }
+              >
+                <option value="">(sec)</option>
+                {tablesQ.data?.map((t: Table) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Kaynak kolon</Label>
+              <Select
+                value={form.sourceColumnId}
+                onChange={(e) => setForm({ ...form, sourceColumnId: e.target.value })}
+                disabled={!form.sourceTableId}
+              >
+                <option value="">(sec)</option>
+                {sourceColumnsQ.data?.map((c: Column) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.type})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label>Hedef tablo</Label>
+              <Select
+                value={form.targetTableId}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    targetTableId: e.target.value,
+                    targetColumnId: "",
+                  })
+                }
+              >
+                <option value="">(sec)</option>
+                {tablesQ.data?.map((t: Table) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Hedef kolon</Label>
+              <Select
+                value={form.targetColumnId}
+                onChange={(e) => setForm({ ...form, targetColumnId: e.target.value })}
+                disabled={!form.targetTableId}
+              >
+                <option value="">(sec)</option>
+                {targetColumnsQ.data?.map((c: Column) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.type})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label>ON DELETE</Label>
+              <Select
+                value={form.onDeleteAction}
+                onChange={(e) => setForm({ ...form, onDeleteAction: e.target.value })}
+              >
+                {actions.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>ON UPDATE</Label>
+              <Select
+                value={form.onUpdateAction}
+                onChange={(e) => setForm({ ...form, onUpdateAction: e.target.value })}
+              >
+                {actions.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          {createMut.error && (
+            <div className="text-sm text-destructive">{(createMut.error as Error).message}</div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
+              Iptal
+            </Button>
+            <Button
+              type="submit"
+              disabled={
+                createMut.isPending ||
+                !form.sourceTableId ||
+                !form.sourceColumnId ||
+                !form.targetTableId ||
+                !form.targetColumnId
+              }
+            >
+              {createMut.isPending ? "Olusturuluyor..." : "Olustur"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </div>
+  );
+}
+
+function getColumnAnchor(
+  tableId: string,
+  columnId: string,
+  positions: Record<string, CanvasPosition>,
+  columnIndexById: Map<string, number>,
+): CanvasPosition | null {
+  const tablePosition = positions[tableId];
+  const columnIndex = columnIndexById.get(columnId);
+  if (!tablePosition || columnIndex === undefined) return null;
+  return {
+    x: tablePosition.x,
+    y: tablePosition.y + HEADER_HEIGHT + columnIndex * ROW_HEIGHT + ROW_HEIGHT / 2,
+  };
+}

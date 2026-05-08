@@ -9,4 +9,11 @@ export const sqlExportQuerySchema = z.object({
   withData: z.coerce.boolean().optional(),
   download: z.coerce.boolean().optional(),
   dropIfExists: z.coerce.boolean().optional(),
+  stream: z.coerce.boolean().optional(),
+});
+
+export const csvExportQuerySchema = z.object({
+  download: z.coerce.boolean().optional(),
+  stream: z.coerce.boolean().optional(),
+  tableId: z.string().uuid().optional(),
 });
