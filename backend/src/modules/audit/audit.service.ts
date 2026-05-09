@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { auditRepo, AuditFilter, AuditLogRow } from "./audit.repo";
 
+export type AuditStatsInput = {
+  userId: string | null;
+  windowDays?: number;
+  topN?: number;
+};
+
 export type AuditEvent = {
   userId: string | null;
   projectId: string | null;
@@ -51,5 +57,23 @@ export const listAudit = async (filter: AuditFilter) => {
       offset: filter.offset,
       hasNext: filter.offset + filter.limit < result.total,
     },
+  };
+};
+
+export const getAuditStats = async (input: AuditStatsInput) => {
+  const windowDays = Math.max(1, Math.min(input.windowDays ?? 7, 90));
+  const topN = Math.max(1, Math.min(input.topN ?? 5, 20));
+  const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+  const stats = await auditRepo.stats({
+    userId: input.userId,
+    sinceIso: since.toISOString(),
+    topN,
+    bucketHours: 24,
+    bucketCount: windowDays,
+  });
+  return {
+    windowDays,
+    sinceIso: since.toISOString(),
+    ...stats,
   };
 };

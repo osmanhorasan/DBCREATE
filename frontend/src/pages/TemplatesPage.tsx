@@ -8,11 +8,13 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PackageSearch } from "lucide-react";
+import { useT } from "@/i18n/useT";
 
 export function TemplatesPage() {
   const api = useApi();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const t = useT();
   const [picked, setPicked] = useState<string | null>(null);
   const [name, setName] = useState("");
   const tplQ = useQuery({ queryKey: ["templates"], queryFn: () => api.templates.list() });
@@ -31,36 +33,38 @@ export function TemplatesPage() {
   return (
     <div className="p-6">
       <div className="mb-4">
-        <h1 className="text-2xl font-semibold">Sablonlar</h1>
-        <p className="text-sm text-muted-foreground">
-          Hazir bir semadan baslayarak hizla yeni proje uret.
-        </p>
+        <h1 className="text-2xl font-semibold">{t("templates.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("templates.subtitle")}</p>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {tplQ.data?.map((t) => (
-          <Card key={t.key}>
+        {tplQ.data?.map((tpl) => (
+          <Card key={tpl.key}>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <PackageSearch className="h-4 w-4 text-primary" />
-                {t.name}
+                {tpl.name}
               </CardTitle>
-              <CardDescription>{t.description}</CardDescription>
+              <CardDescription>{tpl.description}</CardDescription>
             </CardHeader>
             <CardContent>
               <Button
                 onClick={() => {
-                  setPicked(t.key);
-                  setName(t.name);
+                  setPicked(tpl.key);
+                  setName(tpl.name);
                 }}
               >
-                Bu sablondan baslat
+                {t("templates.useThis")}
               </Button>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      <Dialog open={!!picked} onOpenChange={() => setPicked(null)} title="Sablondan proje olustur">
+      <Dialog
+        open={!!picked}
+        onOpenChange={() => setPicked(null)}
+        title={t("templates.dialog.title")}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -69,7 +73,7 @@ export function TemplatesPage() {
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label>Proje adi</Label>
+            <Label>{t("templates.dialog.nameLabel")}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           {createMut.error && (
@@ -79,10 +83,10 @@ export function TemplatesPage() {
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setPicked(null)}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={createMut.isPending}>
-              Olustur
+              {createMut.isPending ? t("projects.create.submitting") : t("common.create")}
             </Button>
           </div>
         </form>

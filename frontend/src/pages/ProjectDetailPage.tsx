@@ -24,9 +24,19 @@ import {
   GripVertical,
   Search,
   X,
+  BookmarkPlus,
+  LibraryBig,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { CanonicalType, Column, Index, Table } from "@dbcreate/client";
+import { useT } from "@/i18n/useT";
+import { TableListSkeleton, DataTableSkeleton } from "@/components/skeletons";
+import { Textarea } from "@/components/ui/textarea";
+import type {
+  CanonicalType,
+  Column,
+  Index,
+  Table,
+} from "@dbcreate/client";
 
 const COLUMN_TYPES: CanonicalType[] = [
   "string",
@@ -45,12 +55,14 @@ export function ProjectDetailPage() {
   const { projectId = "" } = useParams<{ projectId: string }>();
   const api = useApi();
   const qc = useQueryClient();
+  const t = useT();
   const [createTblOpen, setCreateTblOpen] = useState(false);
   const [newTableName, setNewTableName] = useState("");
   const [renameProjectOpen, setRenameProjectOpen] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState("");
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState("");
+  const [userTemplatesOpen, setUserTemplatesOpen] = useState(false);
 
   const projectQ = useQuery({
     queryKey: ["project", projectId],
@@ -98,9 +110,10 @@ export function ProjectDetailPage() {
       setRenameProjectOpen(false);
       qc.invalidateQueries({ queryKey: ["project", projectId] });
       qc.invalidateQueries({ queryKey: ["projects"] });
-      toast.success("Proje adi guncellendi");
+      toast.success(t("projects.rename.success"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Proje adi guncellenemedi"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("projects.rename.error")),
   });
 
   return (
@@ -111,7 +124,7 @@ export function ProjectDetailPage() {
           className="mb-4 flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Projeler
+          {t("projectDetail.back")}
         </Link>
         <div className="mb-2 flex items-center gap-2 px-1 text-base font-semibold">
           <Database className="h-4 w-4 text-primary" />
@@ -123,7 +136,7 @@ export function ProjectDetailPage() {
               setProjectNameDraft(projectQ.data?.name ?? "");
               setRenameProjectOpen(true);
             }}
-            title="Proje adini duzenle"
+            title={t("projectDetail.editProject")}
           >
             <Pencil className="h-3.5 w-3.5" />
           </Button>
@@ -134,26 +147,26 @@ export function ProjectDetailPage() {
             className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
           >
             <Camera className="h-3.5 w-3.5" />
-            Snapshots
+            {t("projectDetail.nav.snapshots")}
           </Link>
           <Link
             to={`/projects/${projectId}/relations`}
             className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
           >
             <Link2 className="h-3.5 w-3.5" />
-            Iliskiler
+            {t("projectDetail.nav.relations")}
           </Link>
           <Link
             to={`/projects/${projectId}/export`}
             className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
           >
             <Download className="h-3.5 w-3.5" />
-            Export & Backup
+            {t("projectDetail.nav.export")}
           </Link>
         </div>
         <div className="mb-2 flex items-center justify-between px-1">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Tablolar
+            {t("projectDetail.tablesHeading")}
             {tablesQ.data && tablesQ.data.length > 0 && (
               <span className="ml-1 normal-case tracking-normal">
                 ({tableSearch.trim()
@@ -162,9 +175,19 @@ export function ProjectDetailPage() {
               </span>
             )}
           </span>
-          <Button size="icon" variant="ghost" onClick={() => setCreateTblOpen(true)}>
-            <Plus className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => setUserTemplatesOpen(true)}
+              title={t("projectDetail.tablesHeading.fromTemplate")}
+            >
+              <LibraryBig className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="ghost" onClick={() => setCreateTblOpen(true)}>
+              <Plus className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
 
         {tablesQ.data && tablesQ.data.length > 0 && (
@@ -173,7 +196,7 @@ export function ProjectDetailPage() {
             <Input
               value={tableSearch}
               onChange={(e) => setTableSearch(e.target.value)}
-              placeholder="Tablo ara..."
+              placeholder={t("projectDetail.search.placeholder")}
               className="h-8 pl-8 pr-8 text-sm"
             />
             {tableSearch.length > 0 && (
@@ -181,7 +204,7 @@ export function ProjectDetailPage() {
                 type="button"
                 onClick={() => setTableSearch("")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-accent"
-                title="Aramayi temizle"
+                title={t("projectDetail.search.clear")}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -190,30 +213,37 @@ export function ProjectDetailPage() {
         )}
 
         <div className="flex flex-col gap-1">
-          {tablesQ.data && tablesQ.data.length > 0 && filteredTables.length === 0 && (
-            <div className="rounded-md border border-dashed border-border px-2 py-3 text-center text-xs text-muted-foreground">
-              Eşleşen tablo yok
+          {tablesQ.isLoading && (
+            <div className="px-1">
+              <TableListSkeleton count={5} />
             </div>
           )}
-          {filteredTables.map((t: Table) => (
+          {tablesQ.data && tablesQ.data.length > 0 && filteredTables.length === 0 && (
+            <div className="rounded-md border border-dashed border-border px-2 py-3 text-center text-xs text-muted-foreground">
+              {t("projectDetail.search.empty")}
+            </div>
+          )}
+          {filteredTables.map((tbl: Table) => (
             <button
-              key={t.id}
-              onClick={() => setActiveTableId(t.id)}
+              key={tbl.id}
+              onClick={() => setActiveTableId(tbl.id)}
               className={`group flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition ${
-                activeTableId === t.id
+                activeTableId === tbl.id
                   ? "bg-accent font-medium"
                   : "hover:bg-accent"
               }`}
             >
               <span className="flex items-center gap-2 truncate">
                 <Table2 className="h-3.5 w-3.5" />
-                {t.name}
+                {tbl.name}
               </span>
               <span
                 role="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (confirm(`'${t.name}' tablosunu sil?`)) deleteTable.mutate(t.id);
+                  if (confirm(t("projectDetail.deleteTableConfirm", { name: tbl.name }))) {
+                    deleteTable.mutate(tbl.id);
+                  }
                 }}
                 className="rounded p-1 opacity-0 transition group-hover:opacity-100 hover:bg-destructive/20"
               >
@@ -228,7 +258,7 @@ export function ProjectDetailPage() {
         {!activeTableId && (
           <Card className="flex flex-col items-center gap-3 p-12 text-center">
             <Table2 className="h-10 w-10 text-muted-foreground" />
-            <p className="font-medium">Soldan bir tablo sec ya da yeni tablo olustur.</p>
+            <p className="font-medium">{t("projectDetail.emptyState")}</p>
           </Card>
         )}
 
@@ -240,8 +270,8 @@ export function ProjectDetailPage() {
       <Dialog
         open={createTblOpen}
         onOpenChange={setCreateTblOpen}
-        title="Yeni tablo"
-        description="Tablo adi yalnizca harf/rakam/alt cizgi olabilir."
+        title={t("projectDetail.createTable.title")}
+        description={t("projectDetail.createTable.description")}
       >
         <form
           onSubmit={(e) => {
@@ -251,12 +281,12 @@ export function ProjectDetailPage() {
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label>Tablo adi</Label>
+            <Label>{t("projectDetail.createTable.label")}</Label>
             <Input
               autoFocus
               value={newTableName}
               onChange={(e) => setNewTableName(e.target.value)}
-              placeholder="users"
+              placeholder={t("projectDetail.createTable.placeholder")}
             />
           </div>
           {createTable.error && (
@@ -266,10 +296,10 @@ export function ProjectDetailPage() {
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setCreateTblOpen(false)}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={createTable.isPending}>
-              Olustur
+              {t("common.create")}
             </Button>
           </div>
         </form>
@@ -277,8 +307,8 @@ export function ProjectDetailPage() {
 
       <RenameDialog
         open={renameProjectOpen}
-        title="Proje adini degistir"
-        label="Proje adi"
+        title={t("projectDetail.renameProject.title")}
+        label={t("projects.create.nameLabel")}
         value={projectNameDraft}
         onValueChange={setProjectNameDraft}
         submitting={renameProject.isPending}
@@ -290,19 +320,222 @@ export function ProjectDetailPage() {
           else setRenameProjectOpen(false);
         }}
       />
+
+      <ApplyUserTemplateDialog
+        open={userTemplatesOpen}
+        projectId={projectId}
+        onClose={() => setUserTemplatesOpen(false)}
+        onApplied={(tableId) => {
+          setUserTemplatesOpen(false);
+          setActiveTableId(tableId);
+        }}
+      />
     </div>
+  );
+}
+
+function ApplyUserTemplateDialog({
+  open,
+  projectId,
+  onClose,
+  onApplied,
+}: {
+  open: boolean;
+  projectId: string;
+  onClose: () => void;
+  onApplied: (tableId: string) => void;
+}) {
+  const t = useT();
+  const api = useApi();
+  const qc = useQueryClient();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+
+  const templatesQ = useQuery({
+    queryKey: ["userTemplates"],
+    queryFn: () => api.userTemplates.list(),
+    enabled: open,
+  });
+
+  useEffect(() => {
+    if (!open) {
+      setSelectedId(null);
+      setName("");
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (open && templatesQ.data && templatesQ.data.length > 0 && !selectedId) {
+      setSelectedId(templatesQ.data[0]!.id);
+    }
+  }, [open, templatesQ.data, selectedId]);
+
+  const selected = templatesQ.data?.find((t) => t.id === selectedId) ?? null;
+
+  const applyMut = useMutation({
+    mutationFn: (input: { templateId: string; name: string }) =>
+      api.userTemplates.applyToProject(projectId, input.templateId, input.name),
+    onSuccess: (data, vars) => {
+      qc.invalidateQueries({ queryKey: ["tables", projectId] });
+      const template = templatesQ.data?.find((t) => t.id === vars.templateId);
+      toast.success(
+        t("projectDetail.userTemplates.applySuccess", {
+          name: data.name,
+          template: template?.name ?? "",
+        }),
+      );
+      onApplied(data.tableId);
+    },
+    onError: (err) =>
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("projectDetail.userTemplates.applyError"),
+      ),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => api.userTemplates.delete(id),
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["userTemplates"] });
+      if (selectedId === id) setSelectedId(null);
+      toast.success(t("projectDetail.userTemplates.deleted"));
+    },
+    onError: (err) =>
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("projectDetail.userTemplates.deleteError"),
+      ),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title={t("projectDetail.userTemplates.applyTitle")}
+      description={t("projectDetail.userTemplates.applyDescription")}
+      className="max-w-2xl"
+    >
+      <div className="space-y-4">
+        {templatesQ.data && templatesQ.data.length === 0 && (
+          <div className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+            {t("projectDetail.userTemplates.applyEmpty")}
+          </div>
+        )}
+
+        {templatesQ.data && templatesQ.data.length > 0 && (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {templatesQ.data.map((tpl) => {
+              const active = tpl.id === selectedId;
+              return (
+                <div
+                  key={tpl.id}
+                  className={`group flex items-start justify-between rounded-md border p-3 text-left text-sm transition ${
+                    active
+                      ? "border-primary bg-accent"
+                      : "hover:bg-accent"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(tpl.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="flex items-center gap-2 font-medium">
+                      <LibraryBig className="h-3.5 w-3.5" />
+                      <span className="truncate">{tpl.name}</span>
+                    </div>
+                    {tpl.description && (
+                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                        {tpl.description}
+                      </p>
+                    )}
+                    <div className="mt-2 flex gap-3 text-[11px] text-muted-foreground">
+                      <span>
+                        {t("projectDetail.userTemplates.columnCount", {
+                          count: tpl.schema.columns.length,
+                        })}
+                      </span>
+                      <span>
+                        {t("projectDetail.userTemplates.indexCount", {
+                          count: tpl.schema.indexes.length,
+                        })}
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          t("projectDetail.userTemplates.deleteConfirm", {
+                            name: tpl.name,
+                          }),
+                        )
+                      ) {
+                        deleteMut.mutate(tpl.id);
+                      }
+                    }}
+                    className="rounded p-1 opacity-0 transition group-hover:opacity-100 hover:bg-destructive/20"
+                    title={t("common.delete")}
+                  >
+                    <Trash2 className="h-3 w-3 text-muted-foreground" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {selected && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = name.trim();
+              if (trimmed) applyMut.mutate({ templateId: selected.id, name: trimmed });
+            }}
+            className="space-y-3 rounded-md border p-3"
+          >
+            <div className="space-y-2">
+              <Label>{t("projectDetail.userTemplates.applyTableName")}</Label>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={selected.name.toLowerCase()}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={onClose}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={applyMut.isPending || name.trim().length === 0}
+              >
+                {t("projectDetail.userTemplates.applySubmit")}
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Dialog>
   );
 }
 
 function TableEditor({ projectId, tableId }: { projectId: string; tableId: string }) {
   const api = useApi();
   const qc = useQueryClient();
+  const t = useT();
   const [addColOpen, setAddColOpen] = useState(false);
   const [addIndexOpen, setAddIndexOpen] = useState(false);
   const [editingColumn, setEditingColumn] = useState<Column | null>(null);
   const [renameTableOpen, setRenameTableOpen] = useState(false);
   const [tableNameDraft, setTableNameDraft] = useState("");
   const [draggedColumnId, setDraggedColumnId] = useState<string | null>(null);
+  const [saveTplOpen, setSaveTplOpen] = useState(false);
   const [colForm, setColForm] = useState({
     name: "",
     type: "string" as CanonicalType,
@@ -335,9 +568,12 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
       setRenameTableOpen(false);
       qc.invalidateQueries({ queryKey: ["table", projectId, tableId] });
       qc.invalidateQueries({ queryKey: ["tables", projectId] });
-      toast.success("Tablo adi guncellendi");
+      toast.success(t("projectDetail.renameTable.success"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Tablo adi guncellenemedi"),
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : t("projectDetail.renameTable.error"),
+      ),
   });
 
   const addCol = useMutation({
@@ -353,9 +589,12 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
       setAddColOpen(false);
       setColForm({ name: "", type: "string", nullable: true, isPrimary: false, isUnique: false });
       qc.invalidateQueries({ queryKey: ["columns", projectId, tableId] });
-      toast.success("Kolon eklendi");
+      toast.success(t("projectDetail.columns.toast.added"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Kolon eklenemedi"),
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : t("projectDetail.columns.toast.addError"),
+      ),
   });
 
   const delCol = useMutation({
@@ -363,9 +602,12 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["columns", projectId, tableId] });
       qc.invalidateQueries({ queryKey: ["indexes", projectId, tableId] });
-      toast.success("Kolon silindi");
+      toast.success(t("projectDetail.columns.toast.deleted"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Kolon silinemedi"),
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : t("projectDetail.columns.toast.deleteError"),
+      ),
   });
 
   const updateCol = useMutation({
@@ -384,9 +626,12 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
     onSuccess: () => {
       setEditingColumn(null);
       qc.invalidateQueries({ queryKey: ["columns", projectId, tableId] });
-      toast.success("Kolon guncellendi");
+      toast.success(t("projectDetail.columns.toast.updated"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Kolon guncellenemedi"),
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : t("projectDetail.columns.toast.updateError"),
+      ),
   });
 
   const addIndex = useMutation({
@@ -400,18 +645,24 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
       setAddIndexOpen(false);
       setIndexForm({ name: "", columnIds: [], isUnique: false });
       qc.invalidateQueries({ queryKey: ["indexes", projectId, tableId] });
-      toast.success("Index eklendi");
+      toast.success(t("projectDetail.indexes.toast.added"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Index eklenemedi"),
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : t("projectDetail.indexes.toast.addError"),
+      ),
   });
 
   const delIndex = useMutation({
     mutationFn: (indexId: string) => api.indexes.delete(projectId, tableId, indexId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["indexes", projectId, tableId] });
-      toast.success("Index silindi");
+      toast.success(t("projectDetail.indexes.toast.deleted"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Index silinemedi"),
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : t("projectDetail.indexes.toast.deleteError"),
+      ),
   });
 
   const columnNameById = new Map((columnsQ.data ?? []).map((column) => [column.id, column.name]));
@@ -447,9 +698,12 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["columns", projectId, tableId] });
-      toast.success("Kolon sirasi guncellendi");
+      toast.success(t("projectDetail.columns.toast.reordered"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Kolon sirasi guncellenemedi"),
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : t("projectDetail.columns.toast.reorderError"),
+      ),
     onSettled: () => setDraggedColumnId(null),
   });
 
@@ -466,41 +720,57 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
                 setTableNameDraft(tableQ.data?.name ?? "");
                 setRenameTableOpen(true);
               }}
-              title="Tablo adini duzenle"
+              title={t("projectDetail.editor.editTable")}
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">Tablo semasi ve veriler</p>
+          <p className="text-xs text-muted-foreground">{t("projectDetail.editor.subtitle")}</p>
         </div>
         <div className="flex gap-2">
           <Link to={`/projects/${projectId}/tables/${tableId}/rows`}>
             <Button variant="outline">
               <Table2 className="h-4 w-4" />
-              Verileri ac
+              {t("projectDetail.editor.openRows")}
             </Button>
           </Link>
           <Button onClick={() => setAddColOpen(true)}>
             <Plus className="h-4 w-4" />
-            Kolon ekle
+            {t("projectDetail.editor.addColumn")}
           </Button>
           <Button variant="outline" onClick={() => setAddIndexOpen(true)}>
             <Gauge className="h-4 w-4" />
-            Index ekle
+            {t("projectDetail.editor.addIndex")}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setSaveTplOpen(true)}
+            disabled={(columnsQ.data?.length ?? 0) === 0}
+            title={t("projectDetail.editor.saveAsTemplate")}
+          >
+            <BookmarkPlus className="h-4 w-4" />
+            {t("projectDetail.editor.saveAsTemplate")}
           </Button>
         </div>
       </div>
 
+      {columnsQ.isLoading && <DataTableSkeleton rows={4} columns={6} />}
+
+      {!columnsQ.isLoading && (
       <Card className="overflow-hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-border bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="w-10 px-2 py-2 text-left"></th>
-              <th className="px-4 py-2 text-left">Ad</th>
-              <th className="px-4 py-2 text-left">Tip</th>
-              <th className="px-4 py-2 text-left">Nullable</th>
-              <th className="px-4 py-2 text-left">PK</th>
-              <th className="px-4 py-2 text-left">Unique</th>
+              <th className="px-4 py-2 text-left">{t("projectDetail.columns.headerName")}</th>
+              <th className="px-4 py-2 text-left">{t("projectDetail.columns.headerType")}</th>
+              <th className="px-4 py-2 text-left">
+                {t("projectDetail.columns.headerNullable")}
+              </th>
+              <th className="px-4 py-2 text-left">{t("projectDetail.columns.headerPk")}</th>
+              <th className="px-4 py-2 text-left">
+                {t("projectDetail.columns.headerUnique")}
+              </th>
               <th className="px-4 py-2 text-right"></th>
             </tr>
           </thead>
@@ -509,7 +779,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
                   <Columns3 className="mx-auto mb-2 h-6 w-6" />
-                  Bu tabloda henuz kolon yok.
+                  {t("projectDetail.columns.empty")}
                 </td>
               </tr>
             )}
@@ -547,15 +817,15 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
                     {c.type}
                   </code>
                 </td>
-                <td className="px-4 py-2">{c.nullable ? "Evet" : "Hayir"}</td>
-                <td className="px-4 py-2">{c.isPrimary ? "Evet" : "Hayir"}</td>
-                <td className="px-4 py-2">{c.isUnique ? "Evet" : "Hayir"}</td>
+                <td className="px-4 py-2">{c.nullable ? t("common.yes") : t("common.no")}</td>
+                <td className="px-4 py-2">{c.isPrimary ? t("common.yes") : t("common.no")}</td>
+                <td className="px-4 py-2">{c.isUnique ? t("common.yes") : t("common.no")}</td>
                 <td className="px-4 py-2 text-right">
                   <Button
                     variant="ghost"
                     size="icon"
                     onClick={() => setEditingColumn(c)}
-                    title="Duzenle"
+                    title={t("common.edit")}
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </Button>
@@ -563,9 +833,11 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
                     variant="ghost"
                     size="icon"
                     onClick={() => {
-                      if (confirm(`'${c.name}' kolonunu sil?`)) delCol.mutate(c.id);
+                      if (confirm(t("projectDetail.columns.deleteConfirm", { name: c.name }))) {
+                        delCol.mutate(c.id);
+                      }
                     }}
-                    title="Sil"
+                    title={t("common.delete")}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
@@ -575,26 +847,31 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
           </tbody>
         </table>
       </Card>
+      )}
 
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
-            <h3 className="text-sm font-semibold">Indexler</h3>
+            <h3 className="text-sm font-semibold">{t("projectDetail.indexes.heading")}</h3>
             <p className="text-xs text-muted-foreground">
-              Export edilen SQL'de performans indexleri olarak uretilir.
+              {t("projectDetail.indexes.description")}
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setAddIndexOpen(true)}>
             <Plus className="h-3.5 w-3.5" />
-            Index ekle
+            {t("projectDetail.editor.addIndex")}
           </Button>
         </div>
         <table className="w-full text-sm">
           <thead className="border-b border-border bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
-              <th className="px-4 py-2 text-left">Ad</th>
-              <th className="px-4 py-2 text-left">Kolonlar</th>
-              <th className="px-4 py-2 text-left">Unique</th>
+              <th className="px-4 py-2 text-left">{t("projectDetail.indexes.headerName")}</th>
+              <th className="px-4 py-2 text-left">
+                {t("projectDetail.indexes.headerColumns")}
+              </th>
+              <th className="px-4 py-2 text-left">
+                {t("projectDetail.indexes.headerUnique")}
+              </th>
               <th className="px-4 py-2 text-right"></th>
             </tr>
           </thead>
@@ -602,7 +879,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
             {indexesQ.data?.length === 0 && (
               <tr>
                 <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">
-                  Bu tabloda henuz index yok.
+                  {t("projectDetail.indexes.empty")}
                 </td>
               </tr>
             )}
@@ -612,13 +889,15 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
                 <td className="px-4 py-2 text-xs">
                   {idx.columnIds.map((id) => columnNameById.get(id) ?? id).join(", ")}
                 </td>
-                <td className="px-4 py-2">{idx.isUnique ? "Evet" : "Hayir"}</td>
+                <td className="px-4 py-2">{idx.isUnique ? t("common.yes") : t("common.no")}</td>
                 <td className="px-4 py-2 text-right">
                   <Button
                     variant="ghost"
                     size="icon"
                     onClick={() => {
-                      if (confirm(`'${idx.name}' indexini sil?`)) delIndex.mutate(idx.id);
+                      if (confirm(t("projectDetail.indexes.deleteConfirm", { name: idx.name }))) {
+                        delIndex.mutate(idx.id);
+                      }
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -630,7 +909,11 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
         </table>
       </Card>
 
-      <Dialog open={addColOpen} onOpenChange={setAddColOpen} title="Kolon ekle">
+      <Dialog
+        open={addColOpen}
+        onOpenChange={setAddColOpen}
+        title={t("projectDetail.dialog.column.add")}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -640,7 +923,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
         >
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label>Ad</Label>
+              <Label>{t("projectDetail.dialog.column.fields.name")}</Label>
               <Input
                 autoFocus
                 value={colForm.name}
@@ -648,16 +931,16 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
               />
             </div>
             <div className="space-y-2">
-              <Label>Tip</Label>
+              <Label>{t("projectDetail.dialog.column.fields.type")}</Label>
               <Select
                 value={colForm.type}
                 onChange={(e) =>
                   setColForm({ ...colForm, type: e.target.value as CanonicalType })
                 }
               >
-                {COLUMN_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+                {COLUMN_TYPES.map((tp) => (
+                  <option key={tp} value={tp}>
+                    {tp}
                   </option>
                 ))}
               </Select>
@@ -665,21 +948,21 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
           </div>
           <div className="grid grid-cols-3 gap-3">
             <label className="flex items-center justify-between gap-2 text-sm">
-              <span>Nullable</span>
+              <span>{t("projectDetail.dialog.column.fields.nullable")}</span>
               <Switch
                 checked={colForm.nullable}
                 onCheckedChange={(v) => setColForm({ ...colForm, nullable: v })}
               />
             </label>
             <label className="flex items-center justify-between gap-2 text-sm">
-              <span>Primary</span>
+              <span>{t("projectDetail.dialog.column.fields.primary")}</span>
               <Switch
                 checked={colForm.isPrimary}
                 onCheckedChange={(v) => setColForm({ ...colForm, isPrimary: v })}
               />
             </label>
             <label className="flex items-center justify-between gap-2 text-sm">
-              <span>Unique</span>
+              <span>{t("projectDetail.dialog.column.fields.unique")}</span>
               <Switch
                 checked={colForm.isUnique}
                 onCheckedChange={(v) => setColForm({ ...colForm, isUnique: v })}
@@ -693,16 +976,20 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setAddColOpen(false)}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={addCol.isPending}>
-              {addCol.isPending ? "Ekleniyor..." : "Ekle"}
+              {addCol.isPending ? t("common.adding") : t("common.add")}
             </Button>
           </div>
         </form>
       </Dialog>
 
-      <Dialog open={addIndexOpen} onOpenChange={setAddIndexOpen} title="Index ekle">
+      <Dialog
+        open={addIndexOpen}
+        onOpenChange={setAddIndexOpen}
+        title={t("projectDetail.dialog.index.add")}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -711,16 +998,16 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label>Index adi</Label>
+            <Label>{t("projectDetail.dialog.index.fields.name")}</Label>
             <Input
               autoFocus
               value={indexForm.name}
               onChange={(e) => setIndexForm({ ...indexForm, name: e.target.value })}
-              placeholder="idx_users_email"
+              placeholder={t("projectDetail.dialog.index.fields.namePlaceholder")}
             />
           </div>
           <div className="space-y-2">
-            <Label>Kolonlar</Label>
+            <Label>{t("projectDetail.dialog.index.fields.columns")}</Label>
             <div className="grid max-h-48 grid-cols-2 gap-2 overflow-auto rounded-md border border-border p-3">
               {(columnsQ.data ?? []).map((column) => (
                 <label key={column.id} className="flex items-center gap-2 text-sm">
@@ -740,7 +1027,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
             </div>
           </div>
           <label className="flex items-center justify-between gap-2 text-sm">
-            <span>Unique index</span>
+            <span>{t("projectDetail.dialog.index.fields.unique")}</span>
             <Switch
               checked={indexForm.isUnique}
               onCheckedChange={(v) => setIndexForm({ ...indexForm, isUnique: v })}
@@ -753,7 +1040,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setAddIndexOpen(false)}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button
               type="submit"
@@ -763,7 +1050,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
                 indexForm.columnIds.length === 0
               }
             >
-              {addIndex.isPending ? "Ekleniyor..." : "Ekle"}
+              {addIndex.isPending ? t("common.adding") : t("common.add")}
             </Button>
           </div>
         </form>
@@ -783,8 +1070,8 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
 
       <RenameDialog
         open={renameTableOpen}
-        title="Tablo adini degistir"
-        label="Tablo adi"
+        title={t("projectDetail.renameTable.title")}
+        label={t("projectDetail.renameTable.label")}
         value={tableNameDraft}
         onValueChange={setTableNameDraft}
         submitting={renameTable.isPending}
@@ -796,7 +1083,118 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
           else setRenameTableOpen(false);
         }}
       />
+
+      <SaveAsTemplateDialog
+        open={saveTplOpen}
+        projectId={projectId}
+        tableId={tableId}
+        tableName={tableQ.data?.name ?? ""}
+        onClose={() => setSaveTplOpen(false)}
+      />
     </div>
+  );
+}
+
+function SaveAsTemplateDialog({
+  open,
+  projectId,
+  tableId,
+  tableName,
+  onClose,
+}: {
+  open: boolean;
+  projectId: string;
+  tableId: string;
+  tableName: string;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const api = useApi();
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+
+  useEffect(() => {
+    if (open) {
+      setName(tableName);
+      setDescription("");
+    }
+  }, [open, tableName]);
+
+  const saveMut = useMutation({
+    mutationFn: () =>
+      api.userTemplates.create({
+        name: name.trim(),
+        description: description.trim() || null,
+        sourceProjectId: projectId,
+        sourceTableId: tableId,
+      }),
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ["userTemplates"] });
+      toast.success(
+        t("projectDetail.userTemplates.saveSuccess", { name: data.name }),
+      );
+      onClose();
+    },
+    onError: (err) =>
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("projectDetail.userTemplates.saveError"),
+      ),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title={t("projectDetail.userTemplates.saveTitle")}
+      description={t("projectDetail.userTemplates.saveDescription", {
+        name: tableName,
+      })}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim().length > 0) saveMut.mutate();
+        }}
+        className="space-y-3"
+      >
+        <div className="space-y-2">
+          <Label>{t("projectDetail.userTemplates.nameLabel")}</Label>
+          <Input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label>{t("projectDetail.userTemplates.descriptionLabel")}</Label>
+          <Textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={t(
+              "projectDetail.userTemplates.descriptionPlaceholder",
+            )}
+            rows={3}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            disabled={saveMut.isPending || name.trim().length === 0}
+          >
+            <BookmarkPlus className="h-4 w-4" />
+            {t("projectDetail.userTemplates.saveSubmit")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -821,6 +1219,7 @@ function RenameDialog({
   onClose: () => void;
   onSubmit: () => void;
 }) {
+  const t = useT();
   return (
     <Dialog open={open} onOpenChange={onClose} title={title}>
       <form
@@ -841,10 +1240,10 @@ function RenameDialog({
         {error && <div className="text-sm text-destructive">{error}</div>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Iptal
+            {t("common.cancel")}
           </Button>
           <Button type="submit" disabled={submitting || value.trim().length === 0}>
-            {submitting ? "Kaydediliyor..." : "Kaydet"}
+            {submitting ? t("common.saving") : t("common.save")}
           </Button>
         </div>
       </form>
@@ -873,6 +1272,7 @@ function EditColumnDialog({
   submitting: boolean;
   error: string | null;
 }) {
+  const t = useT();
   const [form, setForm] = useState({
     name: column.name,
     type: column.type as CanonicalType | string,
@@ -905,11 +1305,15 @@ function EditColumnDialog({
   };
 
   return (
-    <Dialog open onOpenChange={onClose} title={`Kolonu duzenle: ${column.name}`}>
+    <Dialog
+      open
+      onOpenChange={onClose}
+      title={t("projectDetail.dialog.column.edit", { name: column.name })}
+    >
       <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
-            <Label>Ad</Label>
+            <Label>{t("projectDetail.dialog.column.fields.name")}</Label>
             <Input
               autoFocus
               value={form.name}
@@ -917,14 +1321,14 @@ function EditColumnDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label>Tip</Label>
+            <Label>{t("projectDetail.dialog.column.fields.type")}</Label>
             <Select
               value={form.type}
               onChange={(e) => setForm({ ...form, type: e.target.value })}
             >
-              {COLUMN_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
+              {COLUMN_TYPES.map((tp) => (
+                <option key={tp} value={tp}>
+                  {tp}
                 </option>
               ))}
             </Select>
@@ -932,21 +1336,21 @@ function EditColumnDialog({
         </div>
         <div className="grid grid-cols-3 gap-3">
           <label className="flex items-center justify-between gap-2 text-sm">
-            <span>Nullable</span>
+            <span>{t("projectDetail.dialog.column.fields.nullable")}</span>
             <Switch
               checked={form.nullable}
               onCheckedChange={(v) => setForm({ ...form, nullable: v })}
             />
           </label>
           <label className="flex items-center justify-between gap-2 text-sm">
-            <span>Primary</span>
+            <span>{t("projectDetail.dialog.column.fields.primary")}</span>
             <Switch
               checked={form.isPrimary}
               onCheckedChange={(v) => setForm({ ...form, isPrimary: v })}
             />
           </label>
           <label className="flex items-center justify-between gap-2 text-sm">
-            <span>Unique</span>
+            <span>{t("projectDetail.dialog.column.fields.unique")}</span>
             <Switch
               checked={form.isUnique}
               onCheckedChange={(v) => setForm({ ...form, isUnique: v })}
@@ -955,15 +1359,15 @@ function EditColumnDialog({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
-            <Label>Default value</Label>
+            <Label>{t("projectDetail.dialog.column.fields.default")}</Label>
             <Input
               value={form.defaultValue}
               onChange={(e) => setForm({ ...form, defaultValue: e.target.value })}
-              placeholder="(yok)"
+              placeholder={t("projectDetail.dialog.column.fields.defaultPlaceholder")}
             />
           </div>
           <div className="space-y-2">
-            <Label>Sort order</Label>
+            <Label>{t("projectDetail.dialog.column.fields.sortOrder")}</Label>
             <Input
               type="number"
               value={form.sortOrder}
@@ -976,10 +1380,10 @@ function EditColumnDialog({
         {error && <div className="text-sm text-destructive">{error}</div>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Iptal
+            {t("common.cancel")}
           </Button>
           <Button type="submit" disabled={submitting}>
-            {submitting ? "Kaydediliyor..." : "Kaydet"}
+            {submitting ? t("common.saving") : t("common.save")}
           </Button>
         </div>
       </form>

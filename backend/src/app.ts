@@ -16,6 +16,11 @@ import { auditMiddleware } from "./modules/audit/audit.middleware";
 import { backupExportRouter, backupRestoreRouter } from "./modules/backup/backup.routes";
 import { templatesRouter } from "./modules/templates/templates.routes";
 import { snapshotsRouter } from "./modules/snapshots/snapshots.routes";
+import { docsRouter } from "./modules/docs/docs.routes";
+import {
+  userTemplatesRouter,
+  projectFromUserTemplateRouter,
+} from "./modules/userTemplates/userTemplates.routes";
 import { attachUserFromToken } from "./modules/auth/auth.middleware";
 import { requireProjectAccess } from "./modules/project/project.middleware";
 import { cleanupExpiredTokens } from "./modules/auth/auth.service";
@@ -52,7 +57,7 @@ export const createApp = async () => {
   app.use(express.json({ limit: "25mb" }));
 
   app.use((req, res, next) => {
-    if (req.path === "/health") {
+    if (req.path === "/health" || req.path.startsWith("/api/docs")) {
       return next();
     }
 
@@ -103,11 +108,16 @@ export const createApp = async () => {
         "POST /api/projects/:projectId/tables/relations/all",
         "GET /api/projects/:projectId/snapshots",
         "POST /api/projects/:projectId/snapshots",
+        "GET /api/projects/:projectId/snapshots/:snapshotId/diff?compareTo=current|<id>&dialect=sqlite|postgres|mysql",
         "POST /api/projects/:projectId/snapshots/:snapshotId/restore",
         "GET /api/projects/:projectId/backup?download=true",
         "POST /api/projects/restore",
         "GET /api/templates",
         "POST /api/templates/projects/from-template",
+        "GET /api/user-templates",
+        "POST /api/user-templates",
+        "DELETE /api/user-templates/:templateId",
+        "POST /api/projects/:projectId/tables/from-user-template/:templateId",
         "GET /api/projects/:projectId/export/json",
         "GET /api/projects/:projectId/export/csv?stream=true&download=true&tableId=...",
         "GET /api/projects/:projectId/export/sql?dialect=sqlite&withData=true&dropIfExists=true&stream=true&download=true",
@@ -115,6 +125,8 @@ export const createApp = async () => {
         "GET /api/meta/types?dialect=sqlite",
         "GET /api/meta/relation-actions",
         "GET /api/docs",
+        "GET /api/docs/openapi.json",
+        "GET /api/docs/postman.json",
       ],
     });
   });
@@ -122,15 +134,22 @@ export const createApp = async () => {
   app.get("/health", (_req, res) => {
     res.json({ ok: true, db: "connected" });
   });
+  app.use("/api/docs", docsRouter);
   app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
   app.use("/api/auth", authRouter);
   app.use("/api/templates", templatesRouter);
+  app.use("/api/user-templates", userTemplatesRouter);
   app.use("/api/projects/restore", backupRestoreRouter);
   app.use("/api/audit", auditRouter);
   app.use("/api/projects", projectRouter);
   app.use("/api/projects/:projectId/backup", requireProjectAccess, backupExportRouter);
   app.use("/api/projects/:projectId/snapshots", requireProjectAccess, snapshotsRouter);
+  app.use(
+    "/api/projects/:projectId/tables/from-user-template",
+    requireProjectAccess,
+    projectFromUserTemplateRouter,
+  );
   app.use("/api/projects/:projectId/tables/:tableId/rows", requireProjectAccess, dataRouter);
   app.use("/api/projects/:projectId/tables", requireProjectAccess, schemaRouter);
   app.use("/api/projects/:projectId/export", requireProjectAccess, exportRouter);

@@ -4,7 +4,14 @@ import { useTheme, type ThemeMode } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { CommandPalette, useCommandPalette } from "@/components/CommandPalette";
 import {
+  KeyboardShortcutsDialog,
+  useKeyboardShortcutsDialog,
+} from "@/components/KeyboardShortcutsDialog";
+import { useT } from "@/i18n/useT";
+import type { MessageKey } from "@/i18n/messages";
+import {
   Database,
+  Keyboard,
   LayoutDashboard,
   LogOut,
   Settings,
@@ -17,11 +24,15 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const navLinks = [
-  { to: "/projects", label: "Projeler", icon: LayoutDashboard },
-  { to: "/templates", label: "Sablonlar", icon: PackageSearch },
-  { to: "/audit", label: "Audit Log", icon: ScrollText },
-  { to: "/settings", label: "Ayarlar", icon: Settings },
+const navLinks: Array<{
+  to: string;
+  labelKey: MessageKey;
+  icon: typeof LayoutDashboard;
+}> = [
+  { to: "/projects", labelKey: "shell.nav.projects", icon: LayoutDashboard },
+  { to: "/templates", labelKey: "shell.nav.templates", icon: PackageSearch },
+  { to: "/audit", labelKey: "shell.nav.audit", icon: ScrollText },
+  { to: "/settings", labelKey: "shell.nav.settings", icon: Settings },
 ];
 
 const NEXT_MODE: Record<ThemeMode, ThemeMode> = {
@@ -36,10 +47,10 @@ const MODE_ICON: Record<ThemeMode, typeof Sun> = {
   system: Monitor,
 };
 
-const MODE_LABEL: Record<ThemeMode, string> = {
-  light: "Acik",
-  dark: "Koyu",
-  system: "Sistem",
+const MODE_LABEL_KEY: Record<ThemeMode, MessageKey> = {
+  light: "shell.theme.label.light",
+  dark: "shell.theme.label.dark",
+  system: "shell.theme.label.system",
 };
 
 export function AppShell() {
@@ -50,14 +61,17 @@ export function AppShell() {
   const navigate = useNavigate();
   const ThemeIcon = MODE_ICON[themeMode];
   const palette = useCommandPalette();
+  const shortcuts = useKeyboardShortcutsDialog();
+  const t = useT();
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
+  const themeLabel = t(MODE_LABEL_KEY[themeMode]);
 
   return (
     <div className="flex h-full">
       <aside className="flex w-60 flex-col border-r bg-card p-4">
         <Link to="/projects" className="mb-6 flex items-center gap-2 px-2">
           <Database className="h-5 w-5 text-primary" />
-          <span className="text-base font-semibold">DBCreate Studio</span>
+          <span className="text-base font-semibold">{t("shell.brand")}</span>
         </Link>
         <button
           type="button"
@@ -65,13 +79,13 @@ export function AppShell() {
           className="mb-3 flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60"
         >
           <Search className="h-3.5 w-3.5" />
-          <span className="flex-1">Komut paleti...</span>
+          <span className="flex-1">{t("shell.commandPalettePlaceholder")}</span>
           <kbd className="rounded border bg-background px-1 py-0.5 text-[10px]">
             {isMac ? "⌘K" : "Ctrl K"}
           </kbd>
         </button>
         <nav className="flex flex-1 flex-col gap-1">
-          {navLinks.map(({ to, label, icon: Icon }) => (
+          {navLinks.map(({ to, labelKey, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -85,7 +99,7 @@ export function AppShell() {
               }
             >
               <Icon className="h-4 w-4" />
-              {label}
+              {t(labelKey)}
             </NavLink>
           ))}
         </nav>
@@ -94,14 +108,27 @@ export function AppShell() {
             variant="ghost"
             size="sm"
             onClick={() => setThemeMode(NEXT_MODE[themeMode])}
-            title={`Tema: ${MODE_LABEL[themeMode]}`}
+            title={`${t("shell.theme.button")}: ${themeLabel}`}
             className="justify-start"
           >
             <ThemeIcon className="h-4 w-4" />
-            Tema: {MODE_LABEL[themeMode]}
+            {t("shell.theme.button")}: {themeLabel}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => shortcuts.setOpen(true)}
+            title={t("shortcuts.title")}
+            className="justify-start"
+          >
+            <Keyboard className="h-4 w-4" />
+            <span className="flex-1 text-left">{t("shortcuts.title")}</span>
+            <kbd className="rounded border bg-muted/60 px-1 py-0.5 text-[10px] text-muted-foreground">
+              ?
+            </kbd>
           </Button>
           <div className="px-2 text-xs text-muted-foreground">
-            {user ? user.email : "Anonim mod"}
+            {user ? user.email : t("shell.user.anonymous")}
           </div>
           {user ? (
             <Button
@@ -113,11 +140,11 @@ export function AppShell() {
               }}
             >
               <LogOut className="h-4 w-4" />
-              Cikis
+              {t("shell.auth.logout")}
             </Button>
           ) : (
             <Button variant="outline" size="sm" onClick={() => navigate("/login")}>
-              Giris yap
+              {t("shell.auth.login")}
             </Button>
           )}
         </div>
@@ -126,6 +153,10 @@ export function AppShell() {
         <Outlet />
       </main>
       <CommandPalette open={palette.open} onClose={() => palette.setOpen(false)} />
+      <KeyboardShortcutsDialog
+        open={shortcuts.open}
+        onOpenChange={shortcuts.setOpen}
+      />
     </div>
   );
 }

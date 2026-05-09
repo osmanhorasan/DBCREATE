@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -9,18 +9,25 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { useT } from "@/i18n/useT";
 
-const schema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, "En az 8 karakter"),
-});
-type FormValues = z.infer<typeof schema>;
+type FormValues = { email: string; password: string };
 
 export function RegisterPage() {
   const api = useApi();
   const setSession = useAuth((s) => s.setSession);
   const navigate = useNavigate();
+  const t = useT();
   const [error, setError] = useState<string | null>(null);
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        email: z.string().email(t("auth.login.invalidEmail")),
+        password: z.string().min(8, t("auth.register.passwordMin")),
+      }),
+    [t],
+  );
 
   const {
     register,
@@ -35,7 +42,7 @@ export function RegisterPage() {
       setSession({ token: res.token, user: res.user, expiresAt: res.expiresAt });
       navigate("/projects");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Kayit hatasi");
+      setError(err instanceof Error ? err.message : t("auth.register.error"));
     }
   });
 
@@ -43,20 +50,20 @@ export function RegisterPage() {
     <div className="flex min-h-full items-center justify-center p-6">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Hesap olustur</CardTitle>
-          <CardDescription>Cok kullanicili modda kendi projelerini izole tut.</CardDescription>
+          <CardTitle>{t("auth.register.title")}</CardTitle>
+          <CardDescription>{t("auth.register.description")}</CardDescription>
         </CardHeader>
         <form onSubmit={onSubmit}>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="email">E-posta</Label>
+              <Label htmlFor="email">{t("auth.register.email")}</Label>
               <Input id="email" type="email" {...register("email")} />
               {errors.email && (
                 <p className="text-xs text-destructive">{errors.email.message}</p>
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Parola (min 8 karakter)</Label>
+              <Label htmlFor="password">{t("auth.register.password")}</Label>
               <Input id="password" type="password" {...register("password")} />
               {errors.password && (
                 <p className="text-xs text-destructive">{errors.password.message}</p>
@@ -70,10 +77,12 @@ export function RegisterPage() {
           </CardContent>
           <CardFooter className="flex flex-col gap-3">
             <Button type="submit" className="w-full" disabled={isSubmitting}>
-              {isSubmitting ? "Kayit yapiliyor..." : "Hesap olustur"}
+              {isSubmitting
+                ? t("auth.register.submitting")
+                : t("auth.register.submit")}
             </Button>
             <Link to="/login" className="text-xs text-muted-foreground hover:underline">
-              Zaten hesabin var mi? Giris yap
+              {t("auth.register.haveAccount")}
             </Link>
           </CardFooter>
         </form>

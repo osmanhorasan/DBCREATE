@@ -6,6 +6,7 @@ import {
   getCoreRowModel,
   useReactTable,
   type ColumnDef,
+  type ColumnSizingState,
   type RowSelectionState,
   type VisibilityState,
 } from "@tanstack/react-table";
@@ -17,6 +18,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/i18n/useT";
+import { useFormatNumber } from "@/i18n/format";
+import { DataTableSkeleton } from "@/components/skeletons";
+import {
+  defaultOpFor,
+  findColumnType,
+  inputKindFor,
+  opsForType,
+  OP_LABEL,
+  type FilterOp,
+} from "@/lib/filterOps";
 import type { Column, FilterCondition, FilterGroup, Row, SortSpec } from "@dbcreate/client";
 import {
   ArrowLeft,
@@ -41,7 +53,22 @@ type ParsedCsv = {
   rows: string[][];
 };
 
-function parseCsv(text: string): ParsedCsv {
+type EditingCell = {
+  rowId: string;
+  columnName: string;
+} | null;
+
+function detectDelimiter(text: string): "," | "\t" | ";" {
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+  const tabs = (firstLine.match(/\t/g) ?? []).length;
+  const semis = (firstLine.match(/;/g) ?? []).length;
+  const commas = (firstLine.match(/,/g) ?? []).length;
+  if (tabs >= commas && tabs >= semis && tabs > 0) return "\t";
+  if (semis > commas && semis > 0) return ";";
+  return ",";
+}
+
+function parseCsv(text: string, delimiter: string = ","): ParsedCsv {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -60,7 +87,7 @@ function parseCsv(text: string): ParsedCsv {
       inQuotes = !inQuotes;
       continue;
     }
-    if (char === "," && !inQuotes) {
+    if (char === delimiter && !inQuotes) {
       row.push(cell.trim());
       cell = "";
       continue;
@@ -104,6 +131,34 @@ function coerceCsvValue(column: Column, raw: string): unknown {
   return value;
 }
 
+function isInlineEditableColumn(column: Column): boolean {
+  return column.type !== "json";
+}
+
+function formatCellValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function coerceInlineValue(column: Column, raw: string): unknown {
+  if (raw === "") {
+    if (column.nullable) return null;
+    throw new Error(`${column.name} bos olamaz`);
+  }
+  if (column.type === "int" || column.type === "bigint" || column.type === "decimal") {
+    const numberValue = Number(raw);
+    if (Number.isNaN(numberValue)) throw new Error(`${column.name} sayisal olmali`);
+    return numberValue;
+  }
+  if (column.type === "bool") {
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    throw new Error(`${column.name} boolean olmali`);
+  }
+  return raw;
+}
+
 function csvToRows(parsed: ParsedCsv, columns: Column[]): Array<Record<string, unknown>> {
   const columnByName = new Map(columns.map((column) => [column.name, column]));
   const matchedHeaders = parsed.headers.filter((header) => columnByName.has(header));
@@ -129,10 +184,106 @@ function csvToRows(parsed: ParsedCsv, columns: Column[]): Array<Record<string, u
   });
 }
 
+function detectFormat(
+  text: string,
+  fileName: string,
+): "csv" | "json" {
+  if (fileName.toLowerCase().endsWith(".json")) return "json";
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return "csv";
+  const first = trimmed[0];
+  if (first === "[" || first === "{") return "json";
+  return "csv";
+}
+
+function parseJsonItems(text: string): Array<Record<string, unknown>> {
+  const data = JSON.parse(text);
+  if (Array.isArray(data)) {
+    return data
+      .filter((item): item is Record<string, unknown> => item != null && typeof item === "object" && !Array.isArray(item));
+  }
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    return [data as Record<string, unknown>];
+  }
+  throw new Error("JSON bir nesne ya da nesne dizisi olmali.");
+}
+
+function getJsonHeaders(items: Array<Record<string, unknown>>): string[] {
+  const set = new Set<string>();
+  for (const item of items) {
+    for (const key of Object.keys(item)) set.add(key);
+  }
+  return [...set];
+}
+
+function coerceJsonValue(column: Column, raw: unknown): unknown {
+  if (raw === undefined) return undefined;
+  if (raw === null) return column.nullable ? null : undefined;
+  if (column.type === "int" || column.type === "bigint" || column.type === "decimal") {
+    if (typeof raw === "number") return raw;
+    const numberValue = Number(String(raw).trim());
+    if (Number.isNaN(numberValue)) {
+      throw new Error(`${column.name} sayisal olmali: ${String(raw)}`);
+    }
+    return numberValue;
+  }
+  if (column.type === "bool") {
+    if (typeof raw === "boolean") return raw;
+    const normalized = String(raw).toLowerCase().trim();
+    if (["true", "1", "yes", "evet"].includes(normalized)) return true;
+    if (["false", "0", "no", "hayir", "hayır"].includes(normalized)) return false;
+    throw new Error(`${column.name} boolean olmali: ${String(raw)}`);
+  }
+  if (column.type === "json") {
+    if (typeof raw === "string") {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
+    }
+    return raw;
+  }
+  if (typeof raw === "object") return JSON.stringify(raw);
+  return String(raw);
+}
+
+function jsonToRows(
+  items: Array<Record<string, unknown>>,
+  columns: Column[],
+): { headers: string[]; rows: Array<Record<string, unknown>> } {
+  const columnByName = new Map(columns.map((column) => [column.name, column]));
+  const headers = getJsonHeaders(items);
+  const matchedHeaders = headers.filter((header) => columnByName.has(header));
+  if (matchedHeaders.length === 0) {
+    throw new Error("JSON anahtarlari tablo kolonlariyla eslesmiyor.");
+  }
+
+  const rows = items.map((item, index) => {
+    const data: Record<string, unknown> = {};
+    for (const header of matchedHeaders) {
+      const column = columnByName.get(header);
+      if (!column) continue;
+      try {
+        const value = coerceJsonValue(column, item[header]);
+        if (value !== undefined) data[column.name] = value;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Bilinmeyen parse hatasi";
+        throw new Error(`Kayit ${index + 1}: ${message}`);
+      }
+    }
+    return data;
+  });
+
+  return { headers, rows };
+}
+
 export function RowsPage() {
   const { projectId = "", tableId = "" } = useParams<{ projectId: string; tableId: string }>();
   const api = useApi();
   const qc = useQueryClient();
+  const t = useT();
+  const formatNumber = useFormatNumber();
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [filter, setFilter] = useState<FilterGroup | null>(null);
@@ -143,11 +294,15 @@ export function RowsPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [editingCell, setEditingCell] = useState<EditingCell>(null);
+  const [inlineSaving, setInlineSaving] = useState(false);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
 
   const visibilityKey = `dbcreate.cols.${projectId}.${tableId}`;
   const pageSizeKey = `dbcreate.pageSize.${projectId}.${tableId}`;
+  const sizingKey = `dbcreate.colSize.${projectId}.${tableId}`;
 
   useEffect(() => {
     try {
@@ -158,10 +313,12 @@ export function RowsPage() {
         const n = Number(sizeStored);
         if ((PAGE_SIZE_OPTIONS as readonly number[]).includes(n)) setPageSize(n);
       }
+      const sizingStored = localStorage.getItem(sizingKey);
+      if (sizingStored) setColumnSizing(JSON.parse(sizingStored));
     } catch {
       // ignore localStorage parse errors
     }
-  }, [visibilityKey, pageSizeKey]);
+  }, [visibilityKey, pageSizeKey, sizingKey]);
 
   useEffect(() => {
     try {
@@ -178,6 +335,14 @@ export function RowsPage() {
       // ignore quota errors
     }
   }, [pageSize, pageSizeKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(sizingKey, JSON.stringify(columnSizing));
+    } catch {
+      // ignore quota errors
+    }
+  }, [columnSizing, sizingKey]);
 
   const tableQ = useQuery({
     queryKey: ["table", projectId, tableId],
@@ -209,26 +374,26 @@ export function RowsPage() {
     mutationFn: (data: Record<string, unknown>) => api.rows.create(projectId, tableId, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["rows", projectId, tableId] });
-      toast.success("Satir kaydedildi");
+      toast.success(t("rows.toast.created"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Satir kaydedilemedi"),
+    onError: (err) => toast.error(err instanceof Error ? err.message : t("rows.toast.createError")),
   });
   const updateRow = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Record<string, unknown> }) =>
       api.rows.update(projectId, tableId, id, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["rows", projectId, tableId] });
-      toast.success("Satir guncellendi");
+      toast.success(t("rows.toast.updated"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Satir guncellenemedi"),
+    onError: (err) => toast.error(err instanceof Error ? err.message : t("rows.toast.updateError")),
   });
   const deleteRow = useMutation({
     mutationFn: (id: string) => api.rows.delete(projectId, tableId, id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["rows", projectId, tableId] });
-      toast.success("Satir silindi");
+      toast.success(t("rows.toast.deleted"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Satir silinemedi"),
+    onError: (err) => toast.error(err instanceof Error ? err.message : t("rows.toast.deleteError")),
   });
   const bulkInsert = useMutation({
     mutationFn: (rows: Array<Record<string, unknown>>) =>
@@ -238,25 +403,31 @@ export function RowsPage() {
       const failed = result.failed.length;
       const inserted = result.inserted.length;
       if (failed > 0) {
-        toast.warning(`${inserted} satir eklendi, ${failed} satir hata verdi`);
+        toast.warning(t("rows.toast.bulkPartial", { inserted, failed }));
       } else {
-        toast.success(`${inserted} satir import edildi`);
+        toast.success(t("rows.toast.bulkInserted", { inserted }));
       }
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "CSV import edilemedi"),
+    onError: (err) => toast.error(err instanceof Error ? err.message : t("rows.toast.bulkImportError")),
   });
   const bulkDelete = useMutation({
     mutationFn: (ids: string[]) => api.rows.bulkDelete(projectId, tableId, ids),
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ["rows", projectId, tableId] });
       setRowSelection({});
-      toast.success(`${result.deleted} satir silindi`);
+      toast.success(t("rows.toast.bulkDeleted", { count: result.deleted }));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Toplu silme basarisiz"),
+    onError: (err) => toast.error(err instanceof Error ? err.message : t("rows.toast.bulkDeleteError")),
   });
 
   const sortRef = useRef(sort);
   sortRef.current = sort;
+  const editingCellRef = useRef(editingCell);
+  editingCellRef.current = editingCell;
+  const inlineSavingRef = useRef(inlineSaving);
+  inlineSavingRef.current = inlineSaving;
+  const updateRowMutateRef = useRef(updateRow.mutateAsync);
+  updateRowMutateRef.current = updateRow.mutateAsync;
   const deleteRowMutateRef = useRef(deleteRow.mutate);
   deleteRowMutateRef.current = deleteRow.mutate;
 
@@ -286,15 +457,30 @@ export function RowsPage() {
     setSort([]);
   }, []);
 
+  const saveInlineCell = useCallback(async (row: Row, column: Column, raw: string) => {
+    setInlineSaving(true);
+    try {
+      const value = coerceInlineValue(column, raw);
+      await updateRowMutateRef.current({ id: row.id, data: { [column.name]: value } });
+      setEditingCell(null);
+    } finally {
+      setInlineSaving(false);
+    }
+  }, []);
+
   const tanstackColumns = useMemo<ColumnDef<Row>[]>(() => {
     if (!columnsQ.data) return [];
     const selectColumn: ColumnDef<Row> = {
       id: "_select",
       enableHiding: false,
+      enableResizing: false,
+      size: 36,
+      minSize: 36,
+      maxSize: 36,
       header: ({ table }) => (
         <input
           type="checkbox"
-          aria-label="Tumunu sec"
+          aria-label={t("rows.selectAll")}
           className="h-4 w-4 cursor-pointer accent-primary"
           checked={table.getIsAllRowsSelected()}
           ref={(el) => {
@@ -306,7 +492,7 @@ export function RowsPage() {
       cell: ({ row }) => (
         <input
           type="checkbox"
-          aria-label="Satiri sec"
+          aria-label={t("rows.selectRow")}
           className="h-4 w-4 cursor-pointer accent-primary"
           checked={row.getIsSelected()}
           onChange={row.getToggleSelectedHandler()}
@@ -326,7 +512,7 @@ export function RowsPage() {
             <button
               type="button"
               className="flex items-center gap-1 text-left hover:text-foreground"
-              title="Tikla: bu kolona gore sirala. Shift+tikla: ek sirala / kaldir."
+              title={t("rows.sortTitle")}
               onClick={(e) => handleSort(col.name, e.shiftKey)}
             >
               {col.name}
@@ -343,8 +529,23 @@ export function RowsPage() {
             </button>
           );
         },
-        cell: (info: { getValue: () => unknown }) => {
-          const v = info.getValue();
+        cell: ({ row, getValue }) => {
+          const active =
+            editingCellRef.current?.rowId === row.original.id &&
+            editingCellRef.current.columnName === col.name;
+          if (active) {
+            return (
+              <InlineCellEditor
+                column={col}
+                initialValue={row.original.data[col.name]}
+                saving={inlineSavingRef.current}
+                onCancel={() => setEditingCell(null)}
+                onSave={(raw) => saveInlineCell(row.original, col, raw)}
+              />
+            );
+          }
+
+          const v = getValue();
           if (v === null || v === undefined) {
             return <span className="text-muted-foreground">null</span>;
           }
@@ -356,11 +557,15 @@ export function RowsPage() {
       {
         id: "_actions",
         enableHiding: false,
+        enableResizing: false,
+        size: 140,
+        minSize: 120,
+        maxSize: 200,
         header: "",
         cell: ({ row }) => (
           <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
             <Button variant="ghost" size="sm" onClick={() => setEditingRow(row.original)}>
-              Duzenle
+              {t("rows.row.edit")}
             </Button>
             <Button variant="ghost" size="icon" onClick={() => setDuplicatingRow(row.original)}>
               <Copy className="h-3.5 w-3.5" />
@@ -369,7 +574,7 @@ export function RowsPage() {
               variant="ghost"
               size="icon"
               onClick={() => {
-                if (confirm("Satir silinsin mi?")) deleteRowMutateRef.current(row.original.id);
+                if (confirm(t("rows.row.deleteConfirm"))) deleteRowMutateRef.current(row.original.id);
               }}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -378,7 +583,7 @@ export function RowsPage() {
         ),
       },
     ];
-  }, [columnsQ.data, handleSort]);
+  }, [columnsQ.data, handleSort, t]);
 
   const tableData = rowsQ.data?.data ?? EMPTY_ROWS;
 
@@ -388,10 +593,16 @@ export function RowsPage() {
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row) => row.id,
     enableRowSelection: true,
-    state: { rowSelection, columnVisibility },
+    enableColumnResizing: true,
+    columnResizeMode: "onChange",
+    defaultColumn: { size: 180, minSize: 80, maxSize: 720 },
+    state: { rowSelection, columnVisibility, columnSizing },
     onRowSelectionChange: setRowSelection,
     onColumnVisibilityChange: setColumnVisibility,
+    onColumnSizingChange: setColumnSizing,
   });
+
+  const resetColumnSizing = useCallback(() => setColumnSizing({}), []);
 
   const selectedIds = useMemo(
     () => Object.keys(rowSelection).filter((id) => rowSelection[id]),
@@ -407,38 +618,38 @@ export function RowsPage() {
         className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-3 w-3" />
-        Tablolara don
+        {t("rows.back")}
       </Link>
       <div className="mb-4 flex items-center justify-between">
         <div>
           <h2 className="text-xl font-semibold">{tableQ.data?.name}</h2>
           <p className="text-xs text-muted-foreground">
-            {meta ? `${meta.total} kayit` : "Yukleniyor..."}
+            {meta ? t("rows.recordCount", { count: formatNumber(meta.total) }) : t("common.loading")}
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setFilterOpen(true)}>
             <Filter className="h-4 w-4" />
-            Filtre {filter && <span className="ml-1 text-[10px] text-primary">●</span>}
+            {t("rows.filter")} {filter && <span className="ml-1 text-[10px] text-primary">●</span>}
           </Button>
           <Button variant="outline" onClick={() => setColumnsOpen(true)}>
             <Columns3 className="h-4 w-4" />
-            Kolonlar
+            {t("rows.columns")}
           </Button>
           <Button variant="outline" onClick={() => setCsvImportOpen(true)}>
             <FileUp className="h-4 w-4" />
-            CSV import
+            {t("rows.bulkAdd")}
           </Button>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" />
-            Yeni satir
+            {t("rows.newRow")}
           </Button>
         </div>
       </div>
 
       {sort.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5 text-xs">
-          <span className="text-muted-foreground">Siralama:</span>
+          <span className="text-muted-foreground">{t("rows.sort.label")}</span>
           {sort.map((spec, i) => (
             <span
               key={spec.field}
@@ -450,7 +661,7 @@ export function RowsPage() {
             </span>
           ))}
           <Button variant="ghost" size="sm" onClick={clearSort} className="ml-auto h-6 px-2">
-            Sıralamayı temizle
+            {t("rows.sort.clear")}
           </Button>
         </div>
       )}
@@ -458,11 +669,11 @@ export function RowsPage() {
       {selectedIds.length > 0 && (
         <div className="mb-3 flex items-center justify-between rounded-md border bg-accent/40 px-3 py-2 text-sm">
           <span>
-            <strong>{selectedIds.length}</strong> satir secili
+            {t("rows.selected", { count: selectedIds.length })}
           </span>
           <div className="flex gap-2">
             <Button variant="ghost" size="sm" onClick={() => setRowSelection({})}>
-              Secimi temizle
+              {t("rows.selection.clear")}
             </Button>
             <Button
               variant="outline"
@@ -471,7 +682,7 @@ export function RowsPage() {
               onClick={() => {
                 if (
                   confirm(
-                    `${selectedIds.length} satir silinecek. Bu islem geri alinamaz. Emin misin?`,
+                    t("rows.bulkDelete.confirm", { count: selectedIds.length }),
                   )
                 ) {
                   bulkDelete.mutate(selectedIds);
@@ -479,20 +690,48 @@ export function RowsPage() {
               }}
             >
               <Trash2 className="h-3.5 w-3.5" />
-              {bulkDelete.isPending ? "Siliniyor..." : `${selectedIds.length} satiri sil`}
+              {bulkDelete.isPending
+                ? t("rows.bulkDelete.deleting")
+                : t("rows.bulkDelete.button", { count: selectedIds.length })}
             </Button>
           </div>
         </div>
       )}
 
+      {(rowsQ.isLoading || columnsQ.isLoading) && (
+        <DataTableSkeleton rows={Math.max(6, pageSize / 4)} columns={6} />
+      )}
+
+      {!(rowsQ.isLoading || columnsQ.isLoading) && (
       <Card className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table
+          className="text-sm"
+          style={{ tableLayout: "fixed", width: tbl.getCenterTotalSize() }}
+        >
           <thead className="border-b border-border bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground">
             {tbl.getHeaderGroups().map((g) => (
               <tr key={g.id}>
                 {g.headers.map((h) => (
-                  <th key={h.id} className="px-4 py-2 text-left">
-                    {flexRender(h.column.columnDef.header, h.getContext())}
+                  <th
+                    key={h.id}
+                    className="group relative px-4 py-2 text-left"
+                    style={{ width: h.getSize() }}
+                  >
+                    <div className="truncate">
+                      {flexRender(h.column.columnDef.header, h.getContext())}
+                    </div>
+                    {h.column.getCanResize() && (
+                      <div
+                        onMouseDown={h.getResizeHandler()}
+                        onTouchStart={h.getResizeHandler()}
+                        onDoubleClick={() => h.column.resetSize()}
+                        title={t("rows.resizeTitle")}
+                        className={
+                          "absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none select-none bg-transparent transition-colors group-hover:bg-border " +
+                          (h.column.getIsResizing() ? "bg-primary" : "")
+                        }
+                      />
+                    )}
                   </th>
                 ))}
               </tr>
@@ -505,7 +744,7 @@ export function RowsPage() {
                   colSpan={tanstackColumns.length}
                   className="px-4 py-8 text-center text-muted-foreground"
                 >
-                  Kayit bulunamadi.
+                  {t("rows.noRows")}
                 </td>
               </tr>
             )}
@@ -514,10 +753,26 @@ export function RowsPage() {
                 key={row.id}
                 className="cursor-pointer border-b border-border last:border-0 hover:bg-accent/40"
                 onDoubleClick={() => setEditingRow(row.original)}
-                title="Duzenlemek icin cift tikla"
+                title={t("rows.editHint")}
               >
                 {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="px-4 py-2 align-top">
+                  <td
+                    key={cell.id}
+                    className="overflow-hidden truncate px-4 py-2 align-top"
+                    style={{ width: cell.column.getSize() }}
+                    onDoubleClick={(e) => {
+                      const column = columnsQ.data?.find((c) => c.name === cell.column.id);
+                      if (!column || !isInlineEditableColumn(column)) return;
+                      e.stopPropagation();
+                      setEditingCell({ rowId: row.original.id, columnName: column.name });
+                    }}
+                    title={(() => {
+                      const v = cell.getValue();
+                      if (v === null || v === undefined) return "";
+                      if (typeof v === "object") return JSON.stringify(v);
+                      return String(v);
+                    })()}
+                  >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}
@@ -526,10 +781,11 @@ export function RowsPage() {
           </tbody>
         </table>
       </Card>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
-          <span>Sayfa boyutu:</span>
+          <span>{t("rows.pageSize")}</span>
           <Select
             value={String(pageSize)}
             onChange={(e) => {
@@ -544,10 +800,21 @@ export function RowsPage() {
               </option>
             ))}
           </Select>
+          {Object.keys(columnSizing).length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs"
+              onClick={resetColumnSizing}
+              title={t("rows.resetWidths")}
+            >
+              {t("rows.resetWidths")}
+            </Button>
+          )}
         </div>
         <span>
-          Sayfa {page + 1}
-          {meta ? ` / ${Math.max(1, Math.ceil(meta.total / pageSize))}` : ""}
+          {t("rows.page", { page: formatNumber(page + 1) })}
+          {meta ? ` / ${formatNumber(Math.max(1, Math.ceil(meta.total / pageSize)))}` : ""}
         </span>
         <div className="flex gap-1">
           <Button variant="ghost" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>
@@ -569,7 +836,7 @@ export function RowsPage() {
           open={createOpen}
           onClose={() => setCreateOpen(false)}
           columns={columnsQ.data}
-          title="Yeni satir"
+          title={t("rows.dialog.create")}
           onSubmit={async (data) => {
             await createRow.mutateAsync(data);
             setCreateOpen(false);
@@ -581,7 +848,7 @@ export function RowsPage() {
           open={!!editingRow}
           onClose={() => setEditingRow(null)}
           columns={columnsQ.data}
-          title="Satiri duzenle"
+          title={t("rows.dialog.edit")}
           initial={editingRow.data}
           onSubmit={async (data) => {
             await updateRow.mutateAsync({ id: editingRow.id, data });
@@ -594,7 +861,7 @@ export function RowsPage() {
           open={!!duplicatingRow}
           onClose={() => setDuplicatingRow(null)}
           columns={columnsQ.data}
-          title="Satiri kopyala"
+          title={t("rows.dialog.copy")}
           initial={duplicatingRow.data}
           onSubmit={async (data) => {
             await createRow.mutateAsync(data);
@@ -632,8 +899,8 @@ export function RowsPage() {
       <Dialog
         open={columnsOpen}
         onOpenChange={setColumnsOpen}
-        title="Kolon gorunurlugu"
-        description="Tabloda gorunecek kolonlari sec. Tercihler kalici olarak saklanir."
+        title={t("rows.visibility.title")}
+        description={t("rows.visibility.description")}
       >
         <div className="space-y-2">
           <div className="flex justify-between">
@@ -642,14 +909,14 @@ export function RowsPage() {
               size="sm"
               onClick={() => tbl.toggleAllColumnsVisible(true)}
             >
-              Hepsini goster
+              {t("rows.visibility.showAll")}
             </Button>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setColumnVisibility({})}
             >
-              Sifirla
+              {t("rows.visibility.reset")}
             </Button>
           </div>
           <div className="max-h-72 space-y-1 overflow-auto rounded-md border p-2">
@@ -673,9 +940,84 @@ export function RowsPage() {
           </div>
         </div>
         <div className="mt-4 flex justify-end">
-          <Button onClick={() => setColumnsOpen(false)}>Tamam</Button>
+          <Button onClick={() => setColumnsOpen(false)}>{t("rows.visibility.done")}</Button>
         </div>
       </Dialog>
+    </div>
+  );
+}
+
+function InlineCellEditor({
+  column,
+  initialValue,
+  saving,
+  onCancel,
+  onSave,
+}: {
+  column: Column;
+  initialValue: unknown;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (raw: string) => Promise<void>;
+}) {
+  const t = useT();
+  const [value, setValue] = useState(() => formatCellValue(initialValue));
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setError(null);
+    try {
+      await onSave(value);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("rows.inline.saveError"));
+    }
+  };
+
+  return (
+    <div
+      className="min-w-48 space-y-1"
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      {column.type === "bool" ? (
+        <Select
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className="h-8"
+        >
+          {column.nullable && <option value="">null</option>}
+          <option value="true">true</option>
+          <option value="false">false</option>
+        </Select>
+      ) : (
+        <Input
+          autoFocus
+          type={column.type === "int" || column.type === "bigint" || column.type === "decimal" ? "number" : "text"}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void submit();
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              onCancel();
+            }
+          }}
+          className="h-8"
+        />
+      )}
+      {error && <div className="whitespace-normal text-xs text-destructive">{error}</div>}
+      <div className="flex justify-end gap-1">
+        <Button type="button" variant="ghost" size="sm" className="h-6 px-2" onClick={onCancel} disabled={saving}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="button" size="sm" className="h-6 px-2" onClick={() => void submit()} disabled={saving}>
+          {saving ? "..." : t("common.save")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -695,6 +1037,7 @@ function RowFormDialog({
   initial?: Record<string, unknown>;
   onSubmit: (data: Record<string, unknown>) => Promise<void>;
 }) {
+  const t = useT();
   const [values, setValues] = useState<Record<string, string>>(() => {
     const initVals: Record<string, string> = {};
     for (const c of columns) {
@@ -751,7 +1094,7 @@ function RowFormDialog({
                 {c.name}
                 <span className="ml-1 text-xs text-muted-foreground">
                   ({c.type}
-                  {c.nullable ? "" : ", required"})
+                  {c.nullable ? "" : `, ${t("rows.form.required")}`})
                 </span>
               </Label>
               {c.type === "bool" ? (
@@ -782,16 +1125,19 @@ function RowFormDialog({
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Iptal
+            {t("common.cancel")}
           </Button>
           <Button type="submit" disabled={submitting}>
-            Kaydet
+            {submitting ? t("common.saving") : t("common.save")}
           </Button>
         </div>
       </form>
     </Dialog>
   );
 }
+
+type ImportMode = "file" | "paste";
+type DelimiterChoice = "auto" | "," | "\t" | ";";
 
 function CsvImportDialog({
   open,
@@ -806,75 +1152,195 @@ function CsvImportDialog({
   onClose: () => void;
   onImport: (rows: Array<Record<string, unknown>>) => Promise<void>;
 }) {
+  const t = useT();
+  const [mode, setMode] = useState<ImportMode>("file");
   const [fileName, setFileName] = useState("");
   const [csvText, setCsvText] = useState("");
+  const [delimiterChoice, setDelimiterChoice] = useState<DelimiterChoice>("auto");
 
-  const parsedState = useMemo((): { parsed: ParsedCsv; error: string | null } => {
-    if (!csvText.trim()) return { parsed: { headers: [], rows: [] }, error: null };
-    try {
-      return { parsed: parseCsv(csvText), error: null };
-    } catch (err) {
+  useEffect(() => {
+    if (!open) {
+      setMode("file");
+      setFileName("");
+      setCsvText("");
+      setDelimiterChoice("auto");
+    }
+  }, [open]);
+
+  const format = useMemo(
+    () => detectFormat(csvText, fileName),
+    [csvText, fileName],
+  );
+
+  const effectiveDelimiter =
+    delimiterChoice === "auto" ? detectDelimiter(csvText) : delimiterChoice;
+
+  const parsed = useMemo(() => {
+    if (!csvText.trim()) {
       return {
-        parsed: { headers: [], rows: [] },
-        error: err instanceof Error ? err.message : "CSV okunamadi",
+        headers: [] as string[],
+        preparedRows: [] as Array<Record<string, unknown>>,
+        error: null as string | null,
       };
     }
-  }, [csvText]);
-  const parsed = parsedState.parsed;
-
-  const preparedState = useMemo((): {
-    rows: Array<Record<string, unknown>>;
-    error: string | null;
-  } => {
-    if (parsed.headers.length === 0) return { rows: [], error: null };
     try {
-      return { rows: csvToRows(parsed, columns), error: null };
+      if (format === "json") {
+        const items = parseJsonItems(csvText);
+        if (items.length === 0) {
+          return {
+            headers: [],
+            preparedRows: [],
+            error: t("rows.import.json.empty"),
+          };
+        }
+        const { headers, rows } = jsonToRows(items, columns);
+        return { headers, preparedRows: rows, error: null };
+      }
+      const parsedCsv = parseCsv(csvText, effectiveDelimiter);
+      if (parsedCsv.headers.length === 0) {
+        return { headers: [], preparedRows: [], error: null };
+      }
+      const rows = csvToRows(parsedCsv, columns);
+      return { headers: parsedCsv.headers, preparedRows: rows, error: null };
     } catch (err) {
+      const isJsonParse =
+        format === "json" && err instanceof SyntaxError;
       return {
-        rows: [],
-        error: err instanceof Error ? err.message : "CSV donusturulemedi",
+        headers: [],
+        preparedRows: [],
+        error: isJsonParse
+          ? t("rows.import.json.invalid")
+          : err instanceof Error
+            ? err.message
+            : format === "json"
+              ? t("rows.import.convertError")
+              : t("rows.import.parseError"),
       };
     }
-  }, [parsed, columns]);
-  const preparedRows = preparedState.rows;
-  const parseError = parsedState.error ?? preparedState.error;
+  }, [csvText, effectiveDelimiter, columns, format, t]);
+
+  const preparedRows = parsed.preparedRows;
+  const parseError = parsed.error;
 
   const matchedHeaders = parsed.headers.filter((header) =>
     columns.some((column) => column.name === header),
   );
   const missingRequiredColumns = columns
-    .filter((column) => !column.nullable && !column.defaultValue && !parsed.headers.includes(column.name))
+    .filter(
+      (column) =>
+        !column.nullable &&
+        !column.defaultValue &&
+        !parsed.headers.includes(column.name),
+    )
     .map((column) => column.name);
+
+  const delimiterLabel =
+    effectiveDelimiter === "\t" ? "TAB" : effectiveDelimiter === ";" ? ";" : ",";
 
   return (
     <Dialog
       open={open}
       onOpenChange={onClose}
-      title="CSV import"
-      description="Ilk satir baslik kabul edilir. Basliklar tablo kolon adlariyla eslesmelidir."
+      title={t("rows.import.title")}
+      description={t("rows.import.description")}
       className="max-w-3xl"
     >
       <div className="space-y-4">
-        <div className="space-y-2">
-          <Label>CSV dosyasi</Label>
-          <Input
-            type="file"
-            accept=".csv,text/csv"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              setFileName(file.name);
-              setCsvText(await file.text());
-            }}
-          />
-          {fileName && (
-            <p className="text-xs text-muted-foreground">{fileName}</p>
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 p-1">
+          <button
+            type="button"
+            onClick={() => setMode("file")}
+            className={
+              "flex-1 rounded px-3 py-1.5 text-sm transition " +
+              (mode === "file"
+                ? "bg-card font-medium shadow-sm"
+                : "text-muted-foreground hover:text-foreground")
+            }
+          >
+            {t("rows.import.mode.file")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("paste")}
+            className={
+              "flex-1 rounded px-3 py-1.5 text-sm transition " +
+              (mode === "paste"
+                ? "bg-card font-medium shadow-sm"
+                : "text-muted-foreground hover:text-foreground")
+            }
+          >
+            {t("rows.import.mode.paste")}
+          </button>
+        </div>
+
+        {mode === "file" && (
+          <div className="space-y-2">
+            <Label>{t("rows.import.fileLabel")}</Label>
+            <Input
+              type="file"
+              accept=".csv,.tsv,.txt,.json,text/csv,text/tab-separated-values,text/plain,application/json"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setFileName(file.name);
+                setCsvText(await file.text());
+              }}
+            />
+            {fileName && (
+              <p className="text-xs text-muted-foreground">{fileName}</p>
+            )}
+          </div>
+        )}
+
+        {mode === "paste" && (
+          <div className="space-y-2">
+            <Label>{t("rows.import.pasteLabel")}</Label>
+            <Textarea
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              placeholder={t("rows.import.pastePlaceholder")}
+              rows={8}
+              className="font-mono text-xs"
+            />
+            {format === "csv" && (
+              <p className="text-xs text-muted-foreground">
+                {t("rows.import.delimiterHint", { delimiter: delimiterLabel })}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            {t("rows.import.format")}
+            <span className="rounded bg-muted px-2 py-0.5 font-medium text-foreground">
+              {format === "json"
+                ? t("rows.import.format.json")
+                : t("rows.import.format.csv")}
+            </span>
+          </span>
+          {format === "csv" && (
+            <div className="flex items-center gap-2">
+              <Label className="text-xs">{t("rows.import.delimiter")}</Label>
+              <Select
+                value={delimiterChoice}
+                onChange={(e) =>
+                  setDelimiterChoice(e.target.value as DelimiterChoice)
+                }
+                className="h-8 w-auto text-xs"
+              >
+                <option value="auto">{t("rows.import.delimiter.auto")}</option>
+                <option value=",">{t("rows.import.delimiter.comma")}</option>
+                <option value="\t">TAB</option>
+                <option value=";">{t("rows.import.delimiter.semicolon")}</option>
+              </Select>
+            </div>
           )}
         </div>
 
         {parsed.headers.length > 0 && (
           <div className="rounded-md border border-border p-3 text-sm">
-            <div className="mb-2 font-medium">Eslesen kolonlar</div>
+            <div className="mb-2 font-medium">{t("rows.import.matchedColumns")}</div>
             <div className="flex flex-wrap gap-2">
               {parsed.headers.map((header) => {
                 const matched = matchedHeaders.includes(header);
@@ -888,14 +1354,16 @@ function CsvImportDialog({
                     }
                   >
                     {header}
-                    {!matched ? " (atlanacak)" : ""}
+                    {!matched ? ` (${t("rows.import.skipped")})` : ""}
                   </span>
                 );
               })}
             </div>
             {missingRequiredColumns.length > 0 && (
               <p className="mt-2 text-xs text-destructive">
-                Eksik zorunlu kolonlar: {missingRequiredColumns.join(", ")}
+                {t("rows.import.missingRequired", {
+                  columns: missingRequiredColumns.join(", "),
+                })}
               </p>
             )}
           </div>
@@ -934,7 +1402,10 @@ function CsvImportDialog({
 
         {preparedRows.length > CSV_PREVIEW_LIMIT && (
           <p className="text-xs text-muted-foreground">
-            Ilk {CSV_PREVIEW_LIMIT} satir gosteriliyor. Toplam {preparedRows.length} satir import edilecek.
+            {t("rows.import.previewMore", {
+              limit: CSV_PREVIEW_LIMIT,
+              count: preparedRows.length,
+            })}
           </p>
         )}
 
@@ -946,14 +1417,14 @@ function CsvImportDialog({
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Iptal
+            {t("common.cancel")}
           </Button>
           <Button
             type="button"
             disabled={importing || preparedRows.length === 0 || !!parseError}
             onClick={() => onImport(preparedRows)}
           >
-            {importing ? "Import ediliyor..." : `${preparedRows.length} satiri import et`}
+            {importing ? t("common.adding") : t("rows.import.submit", { count: preparedRows.length })}
           </Button>
         </div>
       </div>
@@ -974,111 +1445,139 @@ function FilterDialog({
   initial: FilterGroup | null;
   onApply: (g: FilterGroup | null) => void;
 }) {
+  const t = useT();
   const [logic, setLogic] = useState<"and" | "or">(initial?.logic ?? "and");
-  type Cond = { field: string; op: string; value: string };
+  type Cond = { field: string; op: FilterOp; value: string };
+
+  const firstColName = columns[0]?.name ?? "";
+  const firstColType = columns[0]?.type;
+
   const [conditions, setConditions] = useState<Cond[]>(() => {
     if (initial && initial.conditions.length > 0) {
       return initial.conditions
         .filter((c): c is FilterCondition => "field" in c)
         .map((c) => ({
           field: c.field,
-          op: c.op,
+          op: c.op as FilterOp,
           value: c.value !== undefined && c.value !== null ? String(c.value) : "",
         }));
     }
-    return [{ field: columns[0]?.name ?? "", op: "contains", value: "" }];
+    return [
+      {
+        field: firstColName,
+        op: defaultOpFor(firstColType),
+        value: "",
+      },
+    ];
   });
 
+  const updateAt = (i: number, patch: Partial<Cond>) =>
+    setConditions((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+
+  const onFieldChange = (i: number, field: string) => {
+    const type = findColumnType(columns, field);
+    setConditions((prev) =>
+      prev.map((c, idx) => {
+        if (idx !== i) return c;
+        const allowed = opsForType(type);
+        const nextOp = allowed.includes(c.op) ? c.op : defaultOpFor(type);
+        return { ...c, field, op: nextOp, value: "" };
+      }),
+    );
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onClose} title="Filtre" description="Cok kosullu arama">
+    <Dialog
+      open={open}
+      onOpenChange={onClose}
+      title={t("rows.filter.title")}
+      description={t("rows.filter.description")}
+    >
       <div className="space-y-3">
         <div className="flex items-center gap-3 text-sm">
-          <span>Mantik:</span>
-          <Select value={logic} onChange={(e) => setLogic(e.target.value as "and" | "or")} className="w-32">
+          <span>{t("rows.filter.logic")}</span>
+          <Select
+            value={logic}
+            onChange={(e) => setLogic(e.target.value as "and" | "or")}
+            className="w-32"
+          >
             <option value="and">AND</option>
             <option value="or">OR</option>
           </Select>
         </div>
         <div className="space-y-2">
-          {conditions.map((cond, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2">
-              <Select
-                value={cond.field}
-                onChange={(e) =>
-                  setConditions(conditions.map((c, idx) => (idx === i ? { ...c, field: e.target.value } : c)))
-                }
-                className="w-40"
-              >
-                {columns.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                value={cond.op}
-                onChange={(e) =>
-                  setConditions(conditions.map((c, idx) => (idx === i ? { ...c, op: e.target.value } : c)))
-                }
-                className="w-32"
-              >
-                <option value="eq">=</option>
-                <option value="ne">≠</option>
-                <option value="contains">contains</option>
-                <option value="startsWith">startsWith</option>
-                <option value="endsWith">endsWith</option>
-                <option value="gt">{">"}</option>
-                <option value="gte">{">="}</option>
-                <option value="lt">{"<"}</option>
-                <option value="lte">{"<="}</option>
-                <option value="isNull">isNull</option>
-                <option value="isNotNull">isNotNull</option>
-              </Select>
-              {cond.op !== "isNull" && cond.op !== "isNotNull" && (
-                <Input
-                  className="flex-1 min-w-32"
-                  placeholder="deger"
+          {conditions.map((cond, i) => {
+            const colType = findColumnType(columns, cond.field);
+            const ops = opsForType(colType);
+            const inputKind = inputKindFor(colType, cond.op);
+            return (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={cond.field}
+                  onChange={(e) => onFieldChange(i, e.target.value)}
+                  className="w-40"
+                >
+                  {columns.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  value={cond.op}
+                  onChange={(e) => updateAt(i, { op: e.target.value as FilterOp, value: "" })}
+                  className="w-32"
+                >
+                  {ops.map((op) => (
+                    <option key={op} value={op}>
+                      {OP_LABEL[op]}
+                    </option>
+                  ))}
+                </Select>
+                <FilterValueInput
+                  kind={inputKind}
                   value={cond.value}
-                  onChange={(e) =>
-                    setConditions(
-                      conditions.map((c, idx) =>
-                        idx === i ? { ...c, value: e.target.value } : c,
-                      ),
-                    )
-                  }
+                  onChange={(v) => updateAt(i, { value: v })}
+                  placeholder={t("rows.filter.valuePlaceholder")}
                 />
-              )}
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setConditions(conditions.filter((_, idx) => idx !== i))}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ))}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() =>
+                    setConditions((prev) => prev.filter((_, idx) => idx !== i))
+                  }
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            );
+          })}
         </div>
         <Button
           variant="outline"
           size="sm"
           onClick={() =>
-            setConditions([
-              ...conditions,
-              { field: columns[0]?.name ?? "", op: "contains", value: "" },
+            setConditions((prev) => [
+              ...prev,
+              {
+                field: firstColName,
+                op: defaultOpFor(firstColType),
+                value: "",
+              },
             ])
           }
         >
           <Plus className="h-3 w-3" />
-          Kosul ekle
+          {t("rows.filter.addCondition")}
         </Button>
       </div>
       <div className="mt-4 flex justify-between gap-2">
         <Button variant="ghost" onClick={() => onApply(null)}>
-          Filtreyi temizle
+          {t("rows.filter.clear")}
         </Button>
         <div className="flex gap-2">
           <Button variant="ghost" onClick={onClose}>
-            Iptal
+            {t("common.cancel")}
           </Button>
           <Button
             onClick={() =>
@@ -1098,10 +1597,76 @@ function FilterDialog({
               })
             }
           >
-            Uygula
+            {t("rows.filter.apply")}
           </Button>
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function FilterValueInput({
+  kind,
+  value,
+  onChange,
+  placeholder,
+}: {
+  kind: ReturnType<typeof inputKindFor>;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  if (kind === "none") return null;
+  if (kind === "boolean") {
+    return (
+      <Select
+        className="flex-1 min-w-32"
+        value={value === "" ? "true" : value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="true">true</option>
+        <option value="false">false</option>
+      </Select>
+    );
+  }
+  if (kind === "number") {
+    return (
+      <Input
+        type="number"
+        inputMode="decimal"
+        className="flex-1 min-w-32"
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  }
+  if (kind === "date") {
+    return (
+      <Input
+        type="date"
+        className="flex-1 min-w-32"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  }
+  if (kind === "datetime") {
+    return (
+      <Input
+        type="datetime-local"
+        className="flex-1 min-w-32"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  }
+  return (
+    <Input
+      className="flex-1 min-w-32"
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }

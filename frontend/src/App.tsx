@@ -1,8 +1,10 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { Toaster } from "sonner";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { useT } from "@/i18n/useT";
 
 const LoginPage = lazy(() =>
   import("@/pages/LoginPage").then((m) => ({ default: m.LoginPage })),
@@ -37,6 +39,9 @@ const ExportPage = lazy(() =>
 const RelationsPage = lazy(() =>
   import("@/pages/RelationsPage").then((m) => ({ default: m.RelationsPage })),
 );
+const NotFoundPage = lazy(() =>
+  import("@/pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -45,9 +50,10 @@ const queryClient = new QueryClient({
 });
 
 function RouteFallback() {
+  const t = useT();
   return (
     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-      Yukleniyor...
+      {t("common.loadingPage")}
     </div>
   );
 }
@@ -56,27 +62,30 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route element={<AppShell />}>
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
-              <Route path="/projects/:projectId/snapshots" element={<SnapshotsPage />} />
-              <Route path="/projects/:projectId/relations" element={<RelationsPage />} />
-              <Route path="/projects/:projectId/export" element={<ExportPage />} />
-              <Route
-                path="/projects/:projectId/tables/:tableId/rows"
-                element={<RowsPage />}
-              />
-              <Route path="/templates" element={<TemplatesPage />} />
-              <Route path="/audit" element={<AuditPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/projects" replace />} />
-          </Routes>
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route element={<AppShell />}>
+                <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+                <Route path="/projects/:projectId/snapshots" element={<SnapshotsPage />} />
+                <Route path="/projects/:projectId/relations" element={<RelationsPage />} />
+                <Route path="/projects/:projectId/export" element={<ExportPage />} />
+                <Route
+                  path="/projects/:projectId/tables/:tableId/rows"
+                  element={<RowsPage />}
+                />
+                <Route path="/templates" element={<TemplatesPage />} />
+                <Route path="/audit" element={<AuditPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </BrowserRouter>
       <Toaster richColors position="top-right" />
     </QueryClientProvider>

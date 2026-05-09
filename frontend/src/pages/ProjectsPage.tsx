@@ -10,22 +10,47 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
+import { ProjectsGridSkeleton } from "@/components/skeletons";
+import { useT } from "@/i18n/useT";
+import { useFormatDate } from "@/i18n/format";
+import type { MessageKey } from "@/i18n/messages";
 import type { Project } from "@dbcreate/client";
-import { Trash2, Plus, Folder, Pencil, Search, Sparkles, Upload, X } from "lucide-react";
+import {
+  ArrowRight,
+  Columns3,
+  Database,
+  FileDown,
+  Folder,
+  Pencil,
+  Plus,
+  Search,
+  Sparkles,
+  Table2,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 type SortKey = "updated_desc" | "updated_asc" | "created_desc" | "created_asc" | "name_asc" | "name_desc";
 
-const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: "updated_desc", label: "Son guncelleme (yeni)" },
-  { value: "updated_asc", label: "Son guncelleme (eski)" },
-  { value: "created_desc", label: "Olusturulma (yeni)" },
-  { value: "created_asc", label: "Olusturulma (eski)" },
-  { value: "name_asc", label: "Ad (A-Z)" },
-  { value: "name_desc", label: "Ad (Z-A)" },
+const SORT_OPTIONS: { value: SortKey; labelKey: MessageKey }[] = [
+  { value: "updated_desc", labelKey: "projects.sort.updatedDesc" },
+  { value: "updated_asc", labelKey: "projects.sort.updatedAsc" },
+  { value: "created_desc", labelKey: "projects.sort.createdDesc" },
+  { value: "created_asc", labelKey: "projects.sort.createdAsc" },
+  { value: "name_asc", labelKey: "projects.sort.nameAsc" },
+  { value: "name_desc", labelKey: "projects.sort.nameDesc" },
 ];
 
 const SORT_KEY_STORAGE = "dbcreate.projects.sort";
+
+const guideSteps: Array<{ labelKey: MessageKey; icon: typeof Sparkles }> = [
+  { labelKey: "onboarding.guide.stepProject", icon: Sparkles },
+  { labelKey: "onboarding.guide.stepSchema", icon: Columns3 },
+  { labelKey: "onboarding.guide.stepRows", icon: Table2 },
+  { labelKey: "onboarding.guide.stepExport", icon: FileDown },
+];
 
 const isSortKey = (value: string): value is SortKey =>
   SORT_OPTIONS.some((opt) => opt.value === value);
@@ -52,6 +77,8 @@ export function ProjectsPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const user = useAuth((s) => s.user);
+  const t = useT();
+  const formatDate = useFormatDate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -73,6 +100,11 @@ export function ProjectsPage() {
   const [restoreNewName, setRestoreNewName] = useState("");
   const [restoreFileError, setRestoreFileError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const guideDismissKey = `dbcreate.gettingStarted.dismissed.${user?.id ?? "anon"}`;
+  const [guideDismissed, setGuideDismissed] = useState(() => {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem(`dbcreate.gettingStarted.dismissed.${user?.id ?? "anon"}`) === "1";
+  });
   const [sortKey, setSortKey] = useState<SortKey>(() => {
     if (typeof localStorage === "undefined") return "updated_desc";
     const stored = localStorage.getItem(SORT_KEY_STORAGE);
@@ -86,6 +118,11 @@ export function ProjectsPage() {
       // ignore quota errors
     }
   }, [sortKey]);
+
+  useEffect(() => {
+    if (typeof localStorage === "undefined") return;
+    setGuideDismissed(localStorage.getItem(guideDismissKey) === "1");
+  }, [guideDismissKey]);
 
   const projectsQ = useQuery({
     queryKey: ["projects"],
@@ -119,6 +156,15 @@ export function ProjectsPage() {
     }
   };
 
+  const dismissGuide = () => {
+    setGuideDismissed(true);
+    try {
+      localStorage.setItem(guideDismissKey, "1");
+    } catch {
+      // ignore quota errors
+    }
+  };
+
   const createMut = useMutation({
     mutationFn: (n: string) => api.projects.create({ name: n }),
     onSuccess: () => {
@@ -140,9 +186,10 @@ export function ProjectsPage() {
       setEditingProject(null);
       setEditName("");
       qc.invalidateQueries({ queryKey: ["projects"] });
-      toast.success("Proje adi guncellendi");
+      toast.success(t("projects.rename.success"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Proje adi guncellenemedi"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("projects.rename.error")),
   });
 
   const restoreMut = useMutation({
@@ -155,10 +202,16 @@ export function ProjectsPage() {
       setRestoreNewName("");
       setRestoreFileError(null);
       qc.invalidateQueries({ queryKey: ["projects"] });
-      toast.success(`'${result.name}' projesi olusturuldu (${result.tableCount} tablo)`);
+      toast.success(
+        t("projects.restore.success", {
+          name: result.name,
+          count: result.tableCount,
+        }),
+      );
       navigate(`/projects/${result.projectId}`);
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Geri yukleme basarisiz"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("projects.restore.error")),
   });
 
   const closeRestore = () => {
@@ -173,28 +226,66 @@ export function ProjectsPage() {
     <div className="p-6">
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Projeler</h1>
-          <p className="text-sm text-muted-foreground">
-            Veritabani semani panel uzerinden yonet.
-          </p>
+          <h1 className="text-2xl font-semibold">{t("projects.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("projects.subtitle")}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="ghost" onClick={() => setOnboardingOpen(true)} title="Sihirbaz">
+          <Button
+            variant="ghost"
+            onClick={() => setOnboardingOpen(true)}
+            title={t("projects.actions.wizard")}
+          >
             <Sparkles className="h-4 w-4" />
-            Sihirbaz
+            {t("projects.actions.wizard")}
           </Button>
           <Button variant="outline" onClick={() => setRestoreOpen(true)}>
             <Upload className="h-4 w-4" />
-            Backup'tan yukle
+            {t("projects.actions.restore")}
           </Button>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" />
-            Yeni proje
+            {t("projects.actions.new")}
           </Button>
         </div>
       </div>
 
-      {projectsQ.isLoading && <div className="text-sm">Yukleniyor...</div>}
+      {projectsQ.data && projectsQ.data.length > 0 && !guideDismissed && (
+        <Card className="mb-4 overflow-hidden border-primary/30 bg-primary/5">
+          <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <Database className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="font-semibold">{t("onboarding.guide.title")}</div>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t("onboarding.guide.description")}
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                  {guideSteps.map(({ labelKey, icon: Icon }) => (
+                    <div key={labelKey} className="flex items-center gap-2">
+                      <Icon className="h-3.5 w-3.5 text-primary" />
+                      <span>{t(labelKey)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
+              <Button variant="outline" size="sm" onClick={() => setOnboardingOpen(true)}>
+                <Sparkles className="h-3.5 w-3.5" />
+                {t("onboarding.guide.openWizard")}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+              <Button variant="ghost" size="sm" onClick={dismissGuide}>
+                {t("onboarding.guide.dismiss")}
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {projectsQ.isLoading && <ProjectsGridSkeleton />}
       {projectsQ.error && (
         <Card className="border-destructive p-4 text-sm text-destructive">
           {(projectsQ.error as Error).message}
@@ -208,7 +299,7 @@ export function ProjectsPage() {
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Proje adinda ara..."
+              placeholder={t("projects.search.placeholder")}
               className="pl-9"
             />
             {searchQuery.length > 0 && (
@@ -216,7 +307,7 @@ export function ProjectsPage() {
                 type="button"
                 onClick={() => setSearchQuery("")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-accent"
-                title="Aramayi temizle"
+                title={t("projects.search.clear")}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -229,7 +320,7 @@ export function ProjectsPage() {
           >
             {SORT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
-                {opt.label}
+                {t(opt.labelKey)}
               </option>
             ))}
           </Select>
@@ -243,23 +334,23 @@ export function ProjectsPage() {
         <Card className="flex flex-col items-center gap-4 p-12 text-center">
           <Folder className="h-10 w-10 text-muted-foreground" />
           <div>
-            <p className="font-medium">Henuz projen yok</p>
+            <p className="font-medium">{t("projects.empty.title")}</p>
             <p className="text-sm text-muted-foreground">
-              Sihirbazla 30 saniyede ilk projeni olustur veya direkt bos baslat.
+              {t("projects.empty.description")}
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             <Button onClick={() => setOnboardingOpen(true)}>
               <Sparkles className="h-4 w-4" />
-              Sihirbazi ac
+              {t("projects.empty.openWizard")}
             </Button>
             <Button variant="outline" onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
-              Bos proje olustur
+              {t("projects.empty.createBlank")}
             </Button>
             <Button variant="ghost" onClick={() => setRestoreOpen(true)}>
               <Upload className="h-4 w-4" />
-              Backup'tan yukle
+              {t("projects.empty.restore")}
             </Button>
           </div>
         </Card>
@@ -268,9 +359,9 @@ export function ProjectsPage() {
       {projectsQ.data && projectsQ.data.length > 0 && visibleProjects.length === 0 && (
         <Card className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
           <Search className="h-6 w-6" />
-          <span>"{searchQuery}" araması ile eşleşen proje yok.</span>
+          <span>"{searchQuery}" — {t("projects.search.empty")}</span>
           <Button variant="ghost" size="sm" onClick={() => setSearchQuery("")}>
-            Aramayi temizle
+            {t("projects.search.clear")}
           </Button>
         </Card>
       )}
@@ -284,7 +375,7 @@ export function ProjectsPage() {
                 {p.name}
               </div>
               <div className="text-xs text-muted-foreground">
-                {new Date(p.updated_at).toLocaleString()}
+                {formatDate(p.updated_at)}
               </div>
             </Link>
             <div className="flex items-center gap-1">
@@ -295,7 +386,7 @@ export function ProjectsPage() {
                   setEditingProject(p);
                   setEditName(p.name);
                 }}
-                title="Proje adini duzenle"
+                title={t("projects.card.editName")}
               >
                 <Pencil className="h-4 w-4 text-muted-foreground" />
               </Button>
@@ -303,11 +394,11 @@ export function ProjectsPage() {
                 variant="ghost"
                 size="icon"
                 onClick={() => {
-                  if (confirm(`'${p.name}' projesini silmek istiyor musun?`)) {
+                  if (confirm(t("projects.card.deleteConfirm", { name: p.name }))) {
                     deleteMut.mutate(p.id);
                   }
                 }}
-                title="Sil"
+                title={t("projects.card.deleteTitle")}
               >
                 <Trash2 className="h-4 w-4 text-muted-foreground" />
               </Button>
@@ -319,8 +410,8 @@ export function ProjectsPage() {
       <Dialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        title="Yeni proje"
-        description="Bos bir proje olusturulur. Sonradan tablo, kolon ve veri ekleyebilirsin."
+        title={t("projects.create.title")}
+        description={t("projects.create.description")}
       >
         <form
           onSubmit={(e) => {
@@ -330,13 +421,13 @@ export function ProjectsPage() {
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label htmlFor="proj-name">Proje adi</Label>
+            <Label htmlFor="proj-name">{t("projects.create.nameLabel")}</Label>
             <Input
               id="proj-name"
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ornek: Demo CRM"
+              placeholder={t("projects.create.namePlaceholder")}
             />
           </div>
           {createMut.error && (
@@ -346,10 +437,12 @@ export function ProjectsPage() {
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? "Olusturuluyor..." : "Olustur"}
+              {createMut.isPending
+                ? t("projects.create.submitting")
+                : t("projects.create.submit")}
             </Button>
           </div>
         </form>
@@ -358,7 +451,7 @@ export function ProjectsPage() {
       <Dialog
         open={!!editingProject}
         onOpenChange={() => setEditingProject(null)}
-        title="Proje adini degistir"
+        title={t("projects.rename.title")}
       >
         <form
           onSubmit={(e) => {
@@ -374,7 +467,7 @@ export function ProjectsPage() {
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label>Proje adi</Label>
+            <Label>{t("projects.create.nameLabel")}</Label>
             <Input
               autoFocus
               value={editName}
@@ -388,13 +481,15 @@ export function ProjectsPage() {
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setEditingProject(null)}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button
               type="submit"
               disabled={renameMut.isPending || editName.trim().length === 0}
             >
-              {renameMut.isPending ? "Kaydediliyor..." : "Kaydet"}
+              {renameMut.isPending
+                ? t("projects.rename.submitting")
+                : t("common.save")}
             </Button>
           </div>
         </form>
@@ -403,8 +498,8 @@ export function ProjectsPage() {
       <Dialog
         open={restoreOpen}
         onOpenChange={(open) => (open ? setRestoreOpen(true) : closeRestore())}
-        title="Backup'tan geri yukle"
-        description="Backup JSON dosyasini secin. Yeni bir proje olarak yuklenir."
+        title={t("projects.restore.title")}
+        description={t("projects.restore.description")}
       >
         <form
           onSubmit={(e) => {
@@ -419,7 +514,7 @@ export function ProjectsPage() {
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label>Backup JSON</Label>
+            <Label>{t("projects.restore.fileLabel")}</Label>
             <Input
               type="file"
               accept=".json,application/json"
@@ -439,7 +534,9 @@ export function ProjectsPage() {
                   setRestoreFileError(null);
                 } catch (err) {
                   setRestorePayload(null);
-                  setRestoreFileError(err instanceof Error ? err.message : "JSON okunamadi");
+                  setRestoreFileError(
+                    err instanceof Error ? err.message : t("projects.restore.parseError"),
+                  );
                 }
               }}
             />
@@ -451,11 +548,11 @@ export function ProjectsPage() {
             )}
           </div>
           <div className="space-y-2">
-            <Label>Yeni proje adi (opsiyonel)</Label>
+            <Label>{t("projects.restore.newNameLabel")}</Label>
             <Input
               value={restoreNewName}
               onChange={(e) => setRestoreNewName(e.target.value)}
-              placeholder="Bos birakirsan backup icindeki ad kullanilir"
+              placeholder={t("projects.restore.newNamePlaceholder")}
             />
           </div>
           {restoreMut.error && (
@@ -465,13 +562,15 @@ export function ProjectsPage() {
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={closeRestore}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button
               type="submit"
               disabled={restoreMut.isPending || !restorePayload || !!restoreFileError}
             >
-              {restoreMut.isPending ? "Yukleniyor..." : "Geri yukle"}
+              {restoreMut.isPending
+                ? t("projects.restore.submitting")
+                : t("projects.restore.submit")}
             </Button>
           </div>
         </form>

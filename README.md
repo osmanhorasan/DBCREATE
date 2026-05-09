@@ -85,13 +85,20 @@ Frontend ayarlari **tarayicida** Settings sayfasindan duzenlenir; localStorage'a
 
 ## Yol Haritasi
 
-- [x] Backend: zod schema, SQLite, auth, audit, snapshot, backup, template, streaming export, OpenAPI, vitest
-- [x] SDK: tum endpoint'ler tipli
-- [x] Frontend: shell, projects, tables, columns, indexes, rows (TanStack Table), filtre, search, snapshots, backup restore, audit
-- [x] UX: tema toggle, komut paleti, kolon gorunurlugu, sayfa boyutu, bulk delete, CSV import preview
-- [ ] Masaustu paketleme (Electron veya Tauri)
-- [ ] Interaktif ER diagram (drag-drop)
-- [ ] Kullanici profili / sifre degistirme
+Detayli is akisi ve sira icin **[ROADMAP.md](./ROADMAP.md)** dosyasina bak.
+
+Kisa ozet:
+
+- [x] Backend (zod, SQLite, auth, audit, snapshot, backup, template, streaming export, OpenAPI, vitest)
+- [x] SDK (`@dbcreate/client`) — tum endpoint'ler tipli
+- [x] Frontend (Projects, ProjectDetail, Rows, Snapshots, Relations + interaktif ER, Export, Audit, Templates, Settings, Login/Register)
+- [x] UX cilasi (tema, komut paleti, kolon gorunurlugu/resize, multi-sort, inline edit, bulk import/delete, CSV export)
+- [x] Hesap yonetimi (anonim + email/password + sifre degistirme)
+- [x] i18n (TR/EN, `useT()`, persist locale, strict `MessageKey` union)
+- [ ] UI cilasi: skeletons, ErrorBoundary, 404, locale-aware tarih/sayi
+- [ ] API Key yonetimi paneli, sema diff & migration
+- [ ] Vitest + Playwright + GitHub Actions CI
+- [ ] Masaustu paketleme (Tauri)
 
 ## Lisans
 

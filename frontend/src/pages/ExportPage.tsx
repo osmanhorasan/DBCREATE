@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { ArrowLeft, Download, FileJson, FileText, Database } from "lucide-react";
+import { useT } from "@/i18n/useT";
 
 const dialectOptions = [
   { v: "sqlite", label: "SQLite" },
@@ -17,6 +18,7 @@ const dialectOptions = [
 ];
 
 export function ExportPage() {
+  const t = useT();
   const { projectId = "" } = useParams<{ projectId: string }>();
   const api = useApi();
   const apiKey = useSettings((s) => s.apiKey);
@@ -103,25 +105,23 @@ export function ExportPage() {
         className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-3 w-3" />
-        Tablolara don
+        {t("exportPage.back")}
       </Link>
-      <h2 className="mb-4 text-xl font-semibold">Export & Backup</h2>
+      <h2 className="mb-4 text-xl font-semibold">{t("exportPage.title")}</h2>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Database className="h-4 w-4" />
-              SQL export
+              {t("exportPage.sql.title")}
             </CardTitle>
-            <CardDescription>
-              Stream destekli; buyuk projelerde de bellekte tutmaz.
-            </CardDescription>
+            <CardDescription>{t("exportPage.sql.description")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Lehce</Label>
+                <Label>{t("exportPage.sql.dialect")}</Label>
                 <Select
                   value={dialect}
                   onChange={(e) =>
@@ -137,11 +137,11 @@ export function ExportPage() {
               </div>
               <div className="flex flex-col gap-2">
                 <label className="flex items-center justify-between text-sm">
-                  <span>Verileri dahil et</span>
+                  <span>{t("exportPage.sql.withData")}</span>
                   <Switch checked={withData} onCheckedChange={setWithData} />
                 </label>
                 <label className="flex items-center justify-between text-sm">
-                  <span>DROP IF EXISTS</span>
+                  <span>{t("exportPage.sql.dropIfExists")}</span>
                   <Switch checked={dropIfExists} onCheckedChange={setDropIfExists} />
                 </label>
               </div>
@@ -149,10 +149,10 @@ export function ExportPage() {
             <div className="flex gap-2">
               <Button onClick={() => download("sql")} disabled={downloading}>
                 <Download className="h-4 w-4" />
-                .sql indir
+                {t("exportPage.sql.download")}
               </Button>
               <Button variant="outline" onClick={previewSql} disabled={downloading}>
-                Onizle
+                {t("exportPage.sql.preview")}
               </Button>
             </div>
             {output && (
@@ -167,33 +167,31 @@ export function ExportPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FileJson className="h-4 w-4" />
-              JSON / CSV
+              {t("exportPage.json.title")}
             </CardTitle>
-            <CardDescription>Sade format export'u.</CardDescription>
+            <CardDescription>{t("exportPage.json.description")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             <Button variant="outline" onClick={() => download("json")} disabled={downloading}>
               <FileJson className="h-4 w-4" />
-              JSON indir
+              {t("exportPage.json.download")}
             </Button>
             <Button variant="outline" onClick={() => download("csv")} disabled={downloading}>
               <FileText className="h-4 w-4" />
-              CSV indir (tum tablolar)
+              {t("exportPage.csv.download")}
             </Button>
           </CardContent>
         </Card>
 
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Backup</CardTitle>
-            <CardDescription>
-              Projenin tum semasi + verisi tek JSON olarak. /api/projects/restore ile geri yuklenebilir.
-            </CardDescription>
+            <CardTitle>{t("exportPage.backup.title")}</CardTitle>
+            <CardDescription>{t("exportPage.backup.description")}</CardDescription>
           </CardHeader>
           <CardContent>
             <Button onClick={downloadBackup} disabled={downloading}>
               <Download className="h-4 w-4" />
-              Backup indir (.json)
+              {t("exportPage.backup.download")}
             </Button>
           </CardContent>
         </Card>

@@ -124,7 +124,144 @@ export type AuditEntry = {
   createdAt: string;
 };
 
+export type AuditStats = {
+  windowDays: number;
+  sinceIso: string;
+  total24h: number;
+  totalToday: number;
+  totalSince: number;
+  byAction: Array<{ key: string; count: number }>;
+  byResource: Array<{ key: string; count: number }>;
+  buckets: Array<{ bucketStart: string; count: number }>;
+};
+
 export type TemplateInfo = { key: string; name: string; description: string };
+
+export type UserTemplateColumn = {
+  name: string;
+  type: string;
+  nullable?: boolean;
+  isPrimary?: boolean;
+  isUnique?: boolean;
+  defaultValue?: string | null;
+  sortOrder?: number;
+};
+
+export type UserTemplateIndex = {
+  name: string;
+  columnNames: string[];
+  isUnique?: boolean;
+};
+
+export type UserTemplateSchema = {
+  columns: UserTemplateColumn[];
+  indexes: UserTemplateIndex[];
+};
+
+export type UserTemplate = {
+  id: string;
+  userId: string | null;
+  name: string;
+  description: string | null;
+  schema: UserTemplateSchema;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SnapshotDiffSource =
+  | { kind: "snapshot"; id: string; name: string; createdAt: string }
+  | { kind: "current"; name: string };
+
+export type SnapshotColumnSnapshot = {
+  id: string;
+  name: string;
+  type: string;
+  nullable: boolean;
+  isPrimary: boolean;
+  isUnique: boolean;
+  defaultValue: string | null;
+  sortOrder: number;
+};
+
+export type SnapshotIndexSnapshot = {
+  id: string;
+  name: string;
+  columnIds: string[];
+  isUnique: boolean;
+};
+
+export type SnapshotTableSnapshot = {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  columns: SnapshotColumnSnapshot[];
+  indexes: SnapshotIndexSnapshot[];
+};
+
+export type SnapshotColumnChange = {
+  field: "type" | "nullable" | "isPrimary" | "isUnique" | "defaultValue";
+  before: unknown;
+  after: unknown;
+};
+
+export type SnapshotColumnDiff =
+  | { kind: "added"; column: SnapshotColumnSnapshot }
+  | { kind: "removed"; column: SnapshotColumnSnapshot }
+  | {
+      kind: "changed";
+      column: SnapshotColumnSnapshot;
+      previous: SnapshotColumnSnapshot;
+      changes: SnapshotColumnChange[];
+    };
+
+export type SnapshotIndexDiff =
+  | { kind: "added"; index: SnapshotIndexSnapshot; columnNames: string[] }
+  | { kind: "removed"; index: SnapshotIndexSnapshot; columnNames: string[] }
+  | {
+      kind: "changed";
+      index: SnapshotIndexSnapshot;
+      previous: SnapshotIndexSnapshot;
+      columnNames: string[];
+      previousColumnNames: string[];
+    };
+
+export type SnapshotTableDiff =
+  | { kind: "added"; table: SnapshotTableSnapshot }
+  | { kind: "removed"; table: SnapshotTableSnapshot }
+  | {
+      kind: "changed";
+      table: SnapshotTableSnapshot;
+      previous: SnapshotTableSnapshot;
+      columns: SnapshotColumnDiff[];
+      indexes: SnapshotIndexDiff[];
+    };
+
+export type SnapshotResolvedRelation = {
+  sourceTable: string;
+  sourceColumn: string;
+  targetTable: string;
+  targetColumn: string;
+  onDeleteAction: string;
+  onUpdateAction: string;
+};
+
+export type SnapshotRelationDiff =
+  | { kind: "added"; relation: SnapshotResolvedRelation }
+  | { kind: "removed"; relation: SnapshotResolvedRelation };
+
+export type SnapshotDiff = {
+  tables: SnapshotTableDiff[];
+  relations: SnapshotRelationDiff[];
+  warnings: string[];
+};
+
+export type SnapshotDiffResult = {
+  from: SnapshotDiffSource;
+  to: SnapshotDiffSource;
+  diff: SnapshotDiff;
+  migration: { dialect: Dialect; sql: string; warnings: string[] };
+};
 
 export type CanonicalType =
   | "string"

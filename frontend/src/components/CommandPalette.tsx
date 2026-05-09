@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { useApi } from "@/lib/api";
 import { useAuth } from "@/store/auth";
 import { useTheme, type ThemeMode } from "@/store/theme";
+import { useT } from "@/i18n/useT";
 import {
   Database,
   FolderOpen,
@@ -42,6 +43,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const user = useAuth((s) => s.user);
   const clearAuth = useAuth((s) => s.clear);
   const setThemeMode = useTheme((s) => s.setMode);
+  const tt = useT();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -63,79 +65,85 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   }, [open]);
 
   const items = useMemo<CommandItem[]>(() => {
+    const navigateGroup = tt("palette.group.navigate");
+    const actionGroup = tt("palette.group.actions");
+    const themeGroup = tt("palette.group.theme");
+    const accountGroup = tt("palette.group.account");
+    const projectsGroup = tt("palette.group.projects");
+    const themePrefix = tt("palette.theme.label");
     const base: CommandItem[] = [
       {
         id: "nav.projects",
-        group: "Gezin",
-        label: "Projeler",
+        group: navigateGroup,
+        label: tt("shell.nav.projects"),
         icon: LayoutDashboard,
-        keywords: ["projects", "anasayfa", "home"],
+        keywords: ["projects", "projeler", "home"],
         action: () => navigate("/projects"),
       },
       {
         id: "nav.templates",
-        group: "Gezin",
-        label: "Sablonlar",
+        group: navigateGroup,
+        label: tt("shell.nav.templates"),
         icon: PackageSearch,
-        keywords: ["templates", "marketplace"],
+        keywords: ["templates", "sablon", "marketplace"],
         action: () => navigate("/templates"),
       },
       {
         id: "nav.audit",
-        group: "Gezin",
-        label: "Audit log",
+        group: navigateGroup,
+        label: tt("shell.nav.audit"),
         icon: ScrollText,
         keywords: ["log", "loglar", "activity"],
         action: () => navigate("/audit"),
       },
       {
         id: "nav.settings",
-        group: "Gezin",
-        label: "Ayarlar",
+        group: navigateGroup,
+        label: tt("shell.nav.settings"),
         icon: Settings,
-        keywords: ["settings", "preferences"],
+        keywords: ["settings", "ayarlar", "preferences"],
         action: () => navigate("/settings"),
       },
       {
         id: "action.newProject",
-        group: "Aksiyon",
-        label: "Yeni proje olustur",
+        group: actionGroup,
+        label: tt("palette.action.newProject"),
         icon: Plus,
-        keywords: ["new", "create", "olustur"],
+        keywords: ["new", "create", "olustur", "yeni"],
         action: () => navigate("/projects?new=1"),
       },
       {
         id: "theme.light",
-        group: "Tema",
-        label: "Tema: Acik",
+        group: themeGroup,
+        label: `${themePrefix}: ${tt("shell.theme.label.light")}`,
         icon: Sun,
-        keywords: ["light", "white", "tema"],
+        keywords: ["light", "white", "tema", "acik"],
         action: () => setThemeMode("light" satisfies ThemeMode),
       },
       {
         id: "theme.dark",
-        group: "Tema",
-        label: "Tema: Koyu",
+        group: themeGroup,
+        label: `${themePrefix}: ${tt("shell.theme.label.dark")}`,
         icon: Moon,
-        keywords: ["dark", "siyah", "tema"],
+        keywords: ["dark", "siyah", "tema", "koyu"],
         action: () => setThemeMode("dark" satisfies ThemeMode),
       },
       {
         id: "theme.system",
-        group: "Tema",
-        label: "Tema: Sistem",
+        group: themeGroup,
+        label: `${themePrefix}: ${tt("shell.theme.label.system")}`,
         icon: Monitor,
-        keywords: ["system", "auto", "tema"],
+        keywords: ["system", "auto", "tema", "sistem"],
         action: () => setThemeMode("system" satisfies ThemeMode),
       },
     ];
     if (user) {
       base.push({
         id: "auth.logout",
-        group: "Hesap",
-        label: `Cikis (${user.email})`,
+        group: accountGroup,
+        label: tt("palette.account.logout", { email: user.email }),
         icon: LogOut,
-        keywords: ["logout", "signout"],
+        keywords: ["logout", "signout", "cikis"],
         action: () => {
           clearAuth();
           navigate("/login");
@@ -144,28 +152,29 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     } else {
       base.push({
         id: "auth.login",
-        group: "Hesap",
-        label: "Giris yap",
+        group: accountGroup,
+        label: tt("palette.account.login"),
         icon: LogIn,
-        keywords: ["login", "signin"],
+        keywords: ["login", "signin", "giris"],
         action: () => navigate("/login"),
       });
     }
     if (projectsQ.data) {
+      const hint = tt("palette.project.openHint");
       for (const p of projectsQ.data) {
         base.push({
           id: `project.${p.id}`,
-          group: "Projeler",
+          group: projectsGroup,
           label: p.name,
           icon: FolderOpen,
-          hint: "Projeyi ac",
+          hint,
           keywords: ["proje", "project"],
           action: () => navigate(`/projects/${p.id}`),
         });
       }
     }
     return base;
-  }, [navigate, setThemeMode, user, clearAuth, projectsQ.data]);
+  }, [navigate, setThemeMode, user, clearAuth, projectsQ.data, tt]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -249,7 +258,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               setQuery(e.target.value);
               setActive(0);
             }}
-            placeholder="Komut, sayfa veya proje ara..."
+            placeholder={tt("palette.placeholder")}
             className="flex-1 bg-transparent text-sm outline-none"
           />
           <kbd className="rounded border bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
@@ -259,7 +268,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         <div ref={listRef} className="max-h-96 overflow-y-auto py-1">
           {filtered.length === 0 && (
             <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-              Sonuc yok
+              {tt("palette.empty")}
             </div>
           )}
           {grouped.map(({ group, items: groupItems }) => (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -9,7 +9,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import type { Column, Relation, Table } from "@dbcreate/client";
-import { ArrowLeft, ArrowRight, Link2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Link2, Minus, Plus, Trash2 } from "lucide-react";
+import { useT } from "@/i18n/useT";
 
 const FALLBACK_ACTIONS = [
   "NO ACTION",
@@ -30,6 +31,8 @@ type RelationForm = {
 
 type CanvasPosition = { x: number; y: number };
 type DragState = { tableId: string; dx: number; dy: number } | null;
+type PanState = { x: number; y: number };
+type PanDragState = { startX: number; startY: number; startPan: PanState } | null;
 
 const CARD_WIDTH = 260;
 const HEADER_HEIGHT = 54;
@@ -37,6 +40,9 @@ const ROW_HEIGHT = 30;
 const CARD_GAP_X = 310;
 const CARD_GAP_Y = 260;
 const CANVAS_PADDING = 24;
+const MIN_ZOOM = 0.45;
+const MAX_ZOOM = 1.8;
+const ZOOM_STEP = 0.12;
 
 const emptyForm: RelationForm = {
   sourceTableId: "",
@@ -51,10 +57,16 @@ export function RelationsPage() {
   const { projectId = "" } = useParams<{ projectId: string }>();
   const api = useApi();
   const qc = useQueryClient();
+  const t = useT();
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<RelationForm>(emptyForm);
   const [positions, setPositions] = useState<Record<string, CanvasPosition>>({});
   const [dragging, setDragging] = useState<DragState>(null);
+  const [panning, setPanning] = useState<PanDragState>(null);
+  const [pan, setPan] = useState<PanState>({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [viewportSize, setViewportSize] = useState({ width: 900, height: 520 });
 
   const tablesQ = useQuery({
     queryKey: ["tables", projectId],
@@ -97,18 +109,20 @@ export function RelationsPage() {
       qc.invalidateQueries({ queryKey: ["relations", projectId] });
       setCreateOpen(false);
       setForm(emptyForm);
-      toast.success("Iliski olusturuldu");
+      toast.success(t("relations.toast.created"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Iliski olusturulamadi"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("relations.toast.createError")),
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.relations.delete(projectId, id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["relations", projectId] });
-      toast.success("Iliski silindi");
+      toast.success(t("relations.toast.deleted"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Iliski silinemedi"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("relations.toast.deleteError")),
   });
 
   const allColumnsQs = useQueries({
@@ -153,6 +167,7 @@ export function RelationsPage() {
   const actions = actionsQ.data ?? FALLBACK_ACTIONS;
 
   const positionKey = `dbcreate.er.positions.${projectId}`;
+  const viewKey = `dbcreate.er.view.${projectId}`;
 
   useEffect(() => {
     try {
@@ -162,6 +177,18 @@ export function RelationsPage() {
       // ignore localStorage parse errors
     }
   }, [positionKey]);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(viewKey);
+      if (!stored) return;
+      const parsed = JSON.parse(stored) as { pan?: PanState; zoom?: number };
+      if (parsed.pan) setPan(parsed.pan);
+      if (typeof parsed.zoom === "number") setZoom(clamp(parsed.zoom, MIN_ZOOM, MAX_ZOOM));
+    } catch {
+      // ignore localStorage parse errors
+    }
+  }, [viewKey]);
 
   useEffect(() => {
     if (!tablesQ.data || tablesQ.data.length === 0) return;
@@ -190,13 +217,33 @@ export function RelationsPage() {
   }, [positionKey, positions]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(viewKey, JSON.stringify({ pan, zoom }));
+    } catch {
+      // ignore quota errors
+    }
+  }, [pan, viewKey, zoom]);
+
+  useEffect(() => {
+    const node = viewportRef.current;
+    if (!node) return;
+    const update = () =>
+      setViewportSize({ width: node.clientWidth || 900, height: node.clientHeight || 520 });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
     if (!dragging) return;
     const onMove = (event: PointerEvent) => {
+      const point = screenToCanvas(event.clientX, event.clientY, viewportRef.current, pan, zoom);
       setPositions((current) => ({
         ...current,
         [dragging.tableId]: {
-          x: Math.max(CANVAS_PADDING, event.clientX - dragging.dx),
-          y: Math.max(CANVAS_PADDING, event.clientY - dragging.dy),
+          x: Math.max(CANVAS_PADDING, point.x - dragging.dx),
+          y: Math.max(CANVAS_PADDING, point.y - dragging.dy),
         },
       }));
     };
@@ -207,7 +254,24 @@ export function RelationsPage() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [dragging]);
+  }, [dragging, pan, zoom]);
+
+  useEffect(() => {
+    if (!panning) return;
+    const onMove = (event: PointerEvent) => {
+      setPan({
+        x: panning.startPan.x + event.clientX - panning.startX,
+        y: panning.startPan.y + event.clientY - panning.startY,
+      });
+    };
+    const onUp = () => setPanning(null);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [panning]);
 
   const columnIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -230,6 +294,58 @@ export function RelationsPage() {
     return { width, height };
   }, [columnsByTableId, positions, tablesQ.data]);
 
+  const setZoomAroundCenter = (nextZoom: number) => {
+    const next = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
+    const center = { x: viewportSize.width / 2, y: viewportSize.height / 2 };
+    const canvasCenter = {
+      x: (center.x - pan.x) / zoom,
+      y: (center.y - pan.y) / zoom,
+    };
+    setZoom(next);
+    setPan({
+      x: center.x - canvasCenter.x * next,
+      y: center.y - canvasCenter.y * next,
+    });
+  };
+
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  const fitView = () => {
+    const nextZoom = clamp(
+      Math.min(
+        (viewportSize.width - 48) / Math.max(canvasSize.width, 1),
+        (viewportSize.height - 48) / Math.max(canvasSize.height, 1),
+      ),
+      MIN_ZOOM,
+      1,
+    );
+    setZoom(nextZoom);
+    setPan({
+      x: Math.max(24, (viewportSize.width - canvasSize.width * nextZoom) / 2),
+      y: Math.max(24, (viewportSize.height - canvasSize.height * nextZoom) / 2),
+    });
+  };
+
+  const onWheelCanvas = (event: WheelEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const canvasPoint = {
+      x: (mouse.x - pan.x) / zoom,
+      y: (mouse.y - pan.y) / zoom,
+    };
+    const delta = event.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP;
+    const nextZoom = clamp(zoom + delta, MIN_ZOOM, MAX_ZOOM);
+    setZoom(nextZoom);
+    setPan({
+      x: mouse.x - canvasPoint.x * nextZoom,
+      y: mouse.y - canvasPoint.y * nextZoom,
+    });
+  };
+
   const resetPositions = () => {
     const next: Record<string, CanvasPosition> = {};
     (tablesQ.data ?? []).forEach((table, index) => {
@@ -248,14 +364,12 @@ export function RelationsPage() {
         className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-(--color-foreground)"
       >
         <ArrowLeft className="h-3 w-3" />
-        Tablolara don
+        {t("relations.back")}
       </Link>
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-semibold">Iliskiler</h2>
-          <p className="text-xs text-muted-foreground">
-            Kaynak kolondan hedef kolona foreign key. Export edilen SQL'e yansir.
-          </p>
+          <h2 className="text-xl font-semibold">{t("relations.title")}</h2>
+          <p className="text-xs text-muted-foreground">{t("relations.subtitle")}</p>
         </div>
         <Button
           onClick={() => {
@@ -265,30 +379,79 @@ export function RelationsPage() {
           disabled={(tablesQ.data?.length ?? 0) < 1}
         >
           <Plus className="h-4 w-4" />
-          Yeni iliski
+          {t("relations.new")}
         </Button>
       </div>
 
       <Card className="mb-4 overflow-hidden">
-        <div className="flex items-center justify-between border-b px-4 py-3">
+        <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
           <div>
             <div className="flex items-center gap-2 text-sm font-semibold">
               <Link2 className="h-4 w-4 text-primary" />
-              Interaktif ER gorunumu
+              {t("relations.er.title")}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Tablo kartlarini surukle; foreign key baglantilari SVG cizgileriyle takip edilir.
-            </p>
+            <p className="mt-1 text-xs text-muted-foreground">{t("relations.er.description")}</p>
           </div>
-          <Button variant="outline" size="sm" onClick={resetPositions}>
-            Pozisyonlari sifirla
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="hidden text-[11px] text-muted-foreground lg:inline">
+              {t("relations.er.panHint")}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setZoomAroundCenter(zoom - ZOOM_STEP)}
+              title={t("relations.er.zoomOut")}
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </Button>
+            <span className="min-w-12 text-center text-xs text-muted-foreground">
+              {Math.round(zoom * 100)}%
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setZoomAroundCenter(zoom + ZOOM_STEP)}
+              title={t("relations.er.zoomIn")}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="outline" size="sm" onClick={fitView}>
+              {t("relations.er.fitView")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={resetView}>
+              {t("relations.er.resetView")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={resetPositions}>
+              {t("relations.er.reset")}
+            </Button>
+          </div>
         </div>
 
-        <div className="overflow-auto bg-muted/20">
+        <div
+          ref={viewportRef}
+          className={`relative h-[520px] overflow-hidden bg-muted/20 ${
+            panning ? "cursor-grabbing" : "cursor-grab"
+          }`}
+          onWheel={onWheelCanvas}
+          onPointerDown={(event) => {
+            const target = event.target as HTMLElement;
+            if (target.closest("[data-er-card]")) return;
+            setPanning({
+              startX: event.clientX,
+              startY: event.clientY,
+              startPan: pan,
+            });
+          }}
+        >
           <div
-            className="relative"
-            style={{ width: canvasSize.width, height: canvasSize.height, minHeight: 420 }}
+            className="absolute left-0 top-0"
+            style={{
+              width: canvasSize.width,
+              height: canvasSize.height,
+              minHeight: 420,
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: "0 0",
+            }}
           >
             <svg
               className="pointer-events-none absolute inset-0"
@@ -347,27 +510,39 @@ export function RelationsPage() {
                     type="button"
                     className="flex w-full cursor-grab items-center justify-between border-b bg-muted/40 px-3 py-2 text-left active:cursor-grabbing"
                     onPointerDown={(event) => {
-                      const rect = event.currentTarget.closest("[data-er-card]")?.getBoundingClientRect();
-                      if (!rect) return;
+                      event.stopPropagation();
+                      const pos = positions[table.id] ?? {
+                        x: CANVAS_PADDING,
+                        y: CANVAS_PADDING,
+                      };
+                      const point = screenToCanvas(
+                        event.clientX,
+                        event.clientY,
+                        viewportRef.current,
+                        pan,
+                        zoom,
+                      );
                       setDragging({
                         tableId: table.id,
-                        dx: event.clientX - rect.left,
-                        dy: event.clientY - rect.top,
+                        dx: point.x - pos.x,
+                        dy: point.y - pos.y,
                       });
                     }}
                   >
                     <div className="min-w-0">
                       <div className="truncate text-sm font-semibold">{table.name}</div>
-                      <div className="text-[11px] text-muted-foreground">{columns.length} kolon</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {t("relations.er.columnCount", { count: columns.length })}
+                      </div>
                     </div>
                     <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                      drag
+                      {t("relations.er.dragLabel")}
                     </span>
                   </button>
                   <div className="max-h-60 overflow-auto p-2">
                     {columns.length === 0 && (
                       <div className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-                        Kolon yok
+                        {t("relations.er.noColumns")}
                       </div>
                     )}
                     {columns.map((column) => {
@@ -407,12 +582,21 @@ export function RelationsPage() {
               );
             })}
           </div>
+          <ErMinimap
+            canvasSize={canvasSize}
+            pan={pan}
+            positions={positions}
+            tables={tablesQ.data ?? []}
+            viewportSize={viewportSize}
+            zoom={zoom}
+            title={t("relations.er.minimap")}
+          />
         </div>
 
         {(relationsQ.data?.length ?? 0) > 0 && (
           <div className="border-t p-4">
             <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Baglantilar
+              {t("relations.connections")}
             </div>
             <div className="flex flex-wrap gap-2">
               {relationsQ.data?.map((rel) => (
@@ -449,9 +633,9 @@ export function RelationsPage() {
         <table className="w-full text-sm">
           <thead className="border-b border-border bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
-              <th className="px-4 py-2 text-left">Kaynak</th>
+              <th className="px-4 py-2 text-left">{t("relations.table.source")}</th>
               <th className="px-4 py-2 text-left"></th>
-              <th className="px-4 py-2 text-left">Hedef</th>
+              <th className="px-4 py-2 text-left">{t("relations.table.target")}</th>
               <th className="px-4 py-2 text-left">ON DELETE</th>
               <th className="px-4 py-2 text-left">ON UPDATE</th>
               <th className="px-4 py-2 text-right"></th>
@@ -462,7 +646,7 @@ export function RelationsPage() {
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                   <Link2 className="mx-auto mb-2 h-6 w-6" />
-                  Henuz iliski tanimlanmadi.
+                  {t("relations.table.empty")}
                 </td>
               </tr>
             )}
@@ -500,7 +684,7 @@ export function RelationsPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => {
-                      if (confirm("Iliski silinsin mi?")) deleteMut.mutate(rel.id);
+                      if (confirm(t("relations.deleteConfirm"))) deleteMut.mutate(rel.id);
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -515,8 +699,8 @@ export function RelationsPage() {
       <Dialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        title="Yeni iliski"
-        description="Kaynak kolonun degeri hedef kolona FK olarak baglanir."
+        title={t("relations.dialog.title")}
+        description={t("relations.dialog.description")}
       >
         <form
           onSubmit={(e) => {
@@ -534,7 +718,7 @@ export function RelationsPage() {
         >
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label>Kaynak tablo</Label>
+              <Label>{t("relations.dialog.sourceTable")}</Label>
               <Select
                 value={form.sourceTableId}
                 onChange={(e) =>
@@ -545,22 +729,22 @@ export function RelationsPage() {
                   })
                 }
               >
-                <option value="">(sec)</option>
-                {tablesQ.data?.map((t: Table) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
+                <option value="">{t("relations.dialog.placeholder")}</option>
+                {tablesQ.data?.map((tbl: Table) => (
+                  <option key={tbl.id} value={tbl.id}>
+                    {tbl.name}
                   </option>
                 ))}
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Kaynak kolon</Label>
+              <Label>{t("relations.dialog.sourceColumn")}</Label>
               <Select
                 value={form.sourceColumnId}
                 onChange={(e) => setForm({ ...form, sourceColumnId: e.target.value })}
                 disabled={!form.sourceTableId}
               >
-                <option value="">(sec)</option>
+                <option value="">{t("relations.dialog.placeholder")}</option>
                 {sourceColumnsQ.data?.map((c: Column) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.type})
@@ -572,7 +756,7 @@ export function RelationsPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label>Hedef tablo</Label>
+              <Label>{t("relations.dialog.targetTable")}</Label>
               <Select
                 value={form.targetTableId}
                 onChange={(e) =>
@@ -583,22 +767,22 @@ export function RelationsPage() {
                   })
                 }
               >
-                <option value="">(sec)</option>
-                {tablesQ.data?.map((t: Table) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
+                <option value="">{t("relations.dialog.placeholder")}</option>
+                {tablesQ.data?.map((tbl: Table) => (
+                  <option key={tbl.id} value={tbl.id}>
+                    {tbl.name}
                   </option>
                 ))}
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Hedef kolon</Label>
+              <Label>{t("relations.dialog.targetColumn")}</Label>
               <Select
                 value={form.targetColumnId}
                 onChange={(e) => setForm({ ...form, targetColumnId: e.target.value })}
                 disabled={!form.targetTableId}
               >
-                <option value="">(sec)</option>
+                <option value="">{t("relations.dialog.placeholder")}</option>
                 {targetColumnsQ.data?.map((c: Column) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.type})
@@ -643,7 +827,7 @@ export function RelationsPage() {
 
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
-              Iptal
+              {t("common.cancel")}
             </Button>
             <Button
               type="submit"
@@ -655,7 +839,7 @@ export function RelationsPage() {
                 !form.targetColumnId
               }
             >
-              {createMut.isPending ? "Olusturuluyor..." : "Olustur"}
+              {createMut.isPending ? t("projects.create.submitting") : t("common.create")}
             </Button>
           </div>
         </form>
@@ -677,4 +861,90 @@ function getColumnAnchor(
     x: tablePosition.x,
     y: tablePosition.y + HEADER_HEIGHT + columnIndex * ROW_HEIGHT + ROW_HEIGHT / 2,
   };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function screenToCanvas(
+  clientX: number,
+  clientY: number,
+  viewport: HTMLDivElement | null,
+  pan: PanState,
+  zoom: number,
+): CanvasPosition {
+  const rect = viewport?.getBoundingClientRect();
+  const x = rect ? clientX - rect.left : clientX;
+  const y = rect ? clientY - rect.top : clientY;
+  return {
+    x: (x - pan.x) / zoom,
+    y: (y - pan.y) / zoom,
+  };
+}
+
+function ErMinimap({
+  canvasSize,
+  pan,
+  positions,
+  tables,
+  title,
+  viewportSize,
+  zoom,
+}: {
+  canvasSize: { width: number; height: number };
+  pan: PanState;
+  positions: Record<string, CanvasPosition>;
+  tables: Table[];
+  title: string;
+  viewportSize: { width: number; height: number };
+  zoom: number;
+}) {
+  const miniWidth = 180;
+  const miniHeight = 112;
+  const scale = Math.min(miniWidth / canvasSize.width, miniHeight / canvasSize.height);
+  const view = {
+    x: clamp((-pan.x / zoom) * scale, 0, miniWidth),
+    y: clamp((-pan.y / zoom) * scale, 0, miniHeight),
+    width: clamp((viewportSize.width / zoom) * scale, 8, miniWidth),
+    height: clamp((viewportSize.height / zoom) * scale, 8, miniHeight),
+  };
+
+  return (
+    <div className="absolute bottom-3 right-3 rounded-lg border bg-card/95 p-2 shadow-md backdrop-blur">
+      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {title}
+      </div>
+      <div
+        className="relative overflow-hidden rounded border bg-muted/30"
+        style={{ width: miniWidth, height: miniHeight }}
+      >
+        {tables.map((table) => {
+          const pos = positions[table.id];
+          if (!pos) return null;
+          return (
+            <div
+              key={table.id}
+              className="absolute rounded-sm bg-primary/70"
+              style={{
+                left: pos.x * scale,
+                top: pos.y * scale,
+                width: Math.max(8, CARD_WIDTH * scale),
+                height: Math.max(5, HEADER_HEIGHT * scale),
+              }}
+            />
+          );
+        })}
+        <div
+          className="absolute rounded-sm border border-foreground/80 bg-background/20"
+          style={{
+            left: view.x,
+            top: view.y,
+            width: view.width,
+            height: view.height,
+          }}
+        />
+      </div>
+    </div>
+  );
 }

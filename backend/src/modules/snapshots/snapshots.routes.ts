@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   createSnapshot,
   deleteSnapshot,
+  diffSnapshots,
   getSnapshot,
   listSnapshots,
   restoreSnapshot,
@@ -68,6 +69,35 @@ snapshotsRouter.delete("/:snapshotId", async (req, res, next) => {
     const deleted = await deleteSnapshot(projectId, snapshotId);
     if (!deleted) return res.status(404).json(fail("Snapshot bulunamadi."));
     return res.json(ok(null));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+const diffQuery = z.object({
+  compareTo: z.union([z.string().uuid(), z.literal("current")]).default("current"),
+  dialect: z.enum(["sqlite", "postgres", "mysql"]).default("sqlite"),
+});
+
+snapshotsRouter.get("/:snapshotId/diff", async (req, res, next) => {
+  try {
+    const { projectId, snapshotId } = paramsSnapshot.parse(req.params);
+    const query = diffQuery.parse(req.query);
+    const scope = getUserScope(req);
+    const result = await diffSnapshots(
+      projectId,
+      scope,
+      snapshotId,
+      query.compareTo,
+      query.dialect,
+    );
+    if (!result.ok) {
+      if (result.reason === "snapshot_not_found") {
+        return res.status(404).json(fail("Snapshot bulunamadi."));
+      }
+      return res.status(404).json(fail("Proje bulunamadi."));
+    }
+    return res.json(ok(result.data));
   } catch (error) {
     return next(error);
   }

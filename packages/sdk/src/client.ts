@@ -1,6 +1,7 @@
 import type {
   ApiResponse,
   AuditEntry,
+  AuditStats,
   AuthSession,
   AuthUser,
   CanonicalType,
@@ -14,9 +15,12 @@ import type {
   Row,
   SearchRequest,
   Snapshot,
+  SnapshotDiffResult,
   SortSpec,
   Table,
   TemplateInfo,
+  UserTemplate,
+  UserTemplateSchema,
 } from "./types";
 
 export class ApiClientError extends Error {
@@ -431,6 +435,20 @@ export class Client {
         `/api/projects/${projectId}/snapshots/${snapshotId}/restore`,
         { method: "POST", body: { newName } },
       ),
+    diff: (
+      projectId: string,
+      snapshotId: string,
+      options: { compareTo?: string | "current"; dialect?: Dialect } = {},
+    ) =>
+      this.request<SnapshotDiffResult>(
+        `/api/projects/${projectId}/snapshots/${snapshotId}/diff`,
+        {
+          query: {
+            compareTo: options.compareTo ?? "current",
+            dialect: options.dialect ?? "sqlite",
+          },
+        },
+      ),
   };
 
   // ---------- TEMPLATES ----------
@@ -440,6 +458,38 @@ export class Client {
       this.request<{ projectId: string; name: string }>(
         `/api/templates/projects/from-template`,
         { method: "POST", body: { template, name } },
+      ),
+  };
+
+  // ---------- USER TEMPLATES ----------
+  userTemplates = {
+    list: () => this.request<UserTemplate[]>("/api/user-templates"),
+    create: (
+      input:
+        | {
+            name: string;
+            description?: string | null;
+            schema: UserTemplateSchema;
+          }
+        | {
+            name: string;
+            description?: string | null;
+            sourceProjectId: string;
+            sourceTableId: string;
+          },
+    ) =>
+      this.request<UserTemplate>("/api/user-templates", {
+        method: "POST",
+        body: input,
+      }),
+    delete: (templateId: string) =>
+      this.request<null>(`/api/user-templates/${templateId}`, {
+        method: "DELETE",
+      }),
+    applyToProject: (projectId: string, templateId: string, name: string) =>
+      this.request<{ tableId: string; name: string }>(
+        `/api/projects/${projectId}/tables/from-user-template/${templateId}`,
+        { method: "POST", body: { name } },
       ),
   };
 
@@ -460,6 +510,10 @@ export class Client {
       });
       return json as unknown as { data: AuditEntry[]; meta: ListMeta };
     },
+    stats: (query: { windowDays?: number; topN?: number } = {}) =>
+      this.request<AuditStats>("/api/audit/stats", {
+        query: query as Record<string, string | number | boolean | undefined>,
+      }),
   };
 
   // ---------- META ----------
@@ -469,5 +523,30 @@ export class Client {
         query: { dialect },
       }),
     relationActions: () => this.request<string[]>("/api/meta/relation-actions"),
+  };
+
+  // ---------- DOCS ----------
+  docs = {
+    openapiUrl: (download = false) =>
+      this.buildUrl("/api/docs/openapi.json", download ? { download: true } : undefined),
+    postmanUrl: (download = false) =>
+      this.buildUrl("/api/docs/postman.json", download ? { download: true } : undefined),
+    swaggerUrl: () => this.buildUrl("/api/docs"),
+    fetchOpenapi: async (): Promise<unknown> => {
+      const url = this.buildUrl("/api/docs/openapi.json");
+      const res = await this.fetchImpl(url);
+      if (!res.ok) {
+        throw new ApiClientError(res.statusText, res.status);
+      }
+      return res.json();
+    },
+    fetchPostman: async (): Promise<unknown> => {
+      const url = this.buildUrl("/api/docs/postman.json");
+      const res = await this.fetchImpl(url);
+      if (!res.ok) {
+        throw new ApiClientError(res.statusText, res.status);
+      }
+      return res.json();
+    },
   };
 }
