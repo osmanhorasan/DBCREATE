@@ -8,8 +8,10 @@ import {
   type ColumnDef,
   type ColumnSizingState,
   type RowSelectionState,
+  type Table as ReactTableInstance,
   type VisibilityState,
 } from "@tanstack/react-table";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -43,10 +45,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-const PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 200] as const;
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 200, 500, 1000] as const;
 const DEFAULT_PAGE_SIZE = 25;
 const CSV_PREVIEW_LIMIT = 5;
 const EMPTY_ROWS: Row[] = [];
+const ROW_HEIGHT_PX = 36;
+const VIRTUAL_THRESHOLD = 50;
+const VIRTUAL_VIEWPORT_HEIGHT = 560;
 
 type ParsedCsv = {
   headers: string[];
@@ -703,84 +708,16 @@ export function RowsPage() {
       )}
 
       {!(rowsQ.isLoading || columnsQ.isLoading) && (
-      <Card className="overflow-x-auto">
-        <table
-          className="text-sm"
-          style={{ tableLayout: "fixed", width: tbl.getCenterTotalSize() }}
-        >
-          <thead className="border-b border-border bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground">
-            {tbl.getHeaderGroups().map((g) => (
-              <tr key={g.id}>
-                {g.headers.map((h) => (
-                  <th
-                    key={h.id}
-                    className="group relative px-4 py-2 text-left"
-                    style={{ width: h.getSize() }}
-                  >
-                    <div className="truncate">
-                      {flexRender(h.column.columnDef.header, h.getContext())}
-                    </div>
-                    {h.column.getCanResize() && (
-                      <div
-                        onMouseDown={h.getResizeHandler()}
-                        onTouchStart={h.getResizeHandler()}
-                        onDoubleClick={() => h.column.resetSize()}
-                        title={t("rows.resizeTitle")}
-                        className={
-                          "absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none select-none bg-transparent transition-colors group-hover:bg-border " +
-                          (h.column.getIsResizing() ? "bg-primary" : "")
-                        }
-                      />
-                    )}
-                  </th>
-                ))}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {tbl.getRowModel().rows.length === 0 && (
-              <tr>
-                <td
-                  colSpan={tanstackColumns.length}
-                  className="px-4 py-8 text-center text-muted-foreground"
-                >
-                  {t("rows.noRows")}
-                </td>
-              </tr>
-            )}
-            {tbl.getRowModel().rows.map((row) => (
-              <tr
-                key={row.id}
-                className="cursor-pointer border-b border-border last:border-0 hover:bg-accent/40"
-                onDoubleClick={() => setEditingRow(row.original)}
-                title={t("rows.editHint")}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <td
-                    key={cell.id}
-                    className="overflow-hidden truncate px-4 py-2 align-top"
-                    style={{ width: cell.column.getSize() }}
-                    onDoubleClick={(e) => {
-                      const column = columnsQ.data?.find((c) => c.name === cell.column.id);
-                      if (!column || !isInlineEditableColumn(column)) return;
-                      e.stopPropagation();
-                      setEditingCell({ rowId: row.original.id, columnName: column.name });
-                    }}
-                    title={(() => {
-                      const v = cell.getValue();
-                      if (v === null || v === undefined) return "";
-                      if (typeof v === "object") return JSON.stringify(v);
-                      return String(v);
-                    })()}
-                  >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+        <DataTableBody
+          table={tbl}
+          columns={columnsQ.data ?? []}
+          columnCount={tanstackColumns.length}
+          emptyLabel={t("rows.noRows")}
+          editHint={t("rows.editHint")}
+          resizeTitle={t("rows.resizeTitle")}
+          onRowEdit={(row) => setEditingRow(row)}
+          onCellEdit={(rowId, columnName) => setEditingCell({ rowId, columnName })}
+        />
       )}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
@@ -944,6 +881,180 @@ export function RowsPage() {
         </div>
       </Dialog>
     </div>
+  );
+}
+
+type DataTableBodyProps = {
+  table: ReactTableInstance<Row>;
+  columns: Column[];
+  columnCount: number;
+  emptyLabel: string;
+  editHint: string;
+  resizeTitle: string;
+  onRowEdit: (row: Row) => void;
+  onCellEdit: (rowId: string, columnName: string) => void;
+};
+
+function DataTableBody({
+  table,
+  columns,
+  columnCount,
+  emptyLabel,
+  editHint,
+  resizeTitle,
+  onRowEdit,
+  onCellEdit,
+}: DataTableBodyProps) {
+  const tableRows = table.getRowModel().rows;
+  const headerGroups = table.getHeaderGroups();
+  const tableWidth = table.getCenterTotalSize();
+  const useVirtual = tableRows.length > VIRTUAL_THRESHOLD;
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const virtualizer = useVirtualizer({
+    count: useVirtual ? tableRows.length : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT_PX,
+    overscan: 12,
+  });
+
+  const renderHeader = (
+    <thead
+      className={
+        "border-b border-border bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground " +
+        (useVirtual ? "sticky top-0 z-10" : "")
+      }
+    >
+      {headerGroups.map((g) => (
+        <tr key={g.id}>
+          {g.headers.map((h) => (
+            <th
+              key={h.id}
+              className="group relative bg-muted/30 px-4 py-2 text-left"
+              style={{ width: h.getSize() }}
+            >
+              <div className="truncate">
+                {flexRender(h.column.columnDef.header, h.getContext())}
+              </div>
+              {h.column.getCanResize() && (
+                <div
+                  onMouseDown={h.getResizeHandler()}
+                  onTouchStart={h.getResizeHandler()}
+                  onDoubleClick={() => h.column.resetSize()}
+                  title={resizeTitle}
+                  className={
+                    "absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none select-none bg-transparent transition-colors group-hover:bg-border " +
+                    (h.column.getIsResizing() ? "bg-primary" : "")
+                  }
+                />
+              )}
+            </th>
+          ))}
+        </tr>
+      ))}
+    </thead>
+  );
+
+  const renderCell = (
+    row: ReturnType<typeof table.getRowModel>["rows"][number],
+  ) => (
+    <tr
+      key={row.id}
+      className="cursor-pointer border-b border-border last:border-0 hover:bg-accent/40"
+      onDoubleClick={() => onRowEdit(row.original)}
+      title={editHint}
+      style={useVirtual ? { height: ROW_HEIGHT_PX } : undefined}
+    >
+      {row.getVisibleCells().map((cell) => (
+        <td
+          key={cell.id}
+          className="overflow-hidden truncate px-4 py-2 align-top"
+          style={{ width: cell.column.getSize() }}
+          onDoubleClick={(e) => {
+            const column = columns.find((c) => c.name === cell.column.id);
+            if (!column || !isInlineEditableColumn(column)) return;
+            e.stopPropagation();
+            onCellEdit(row.original.id, column.name);
+          }}
+          title={(() => {
+            const v = cell.getValue();
+            if (v === null || v === undefined) return "";
+            if (typeof v === "object") return JSON.stringify(v);
+            return String(v);
+          })()}
+        >
+          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        </td>
+      ))}
+    </tr>
+  );
+
+  if (!useVirtual) {
+    return (
+      <Card className="overflow-x-auto">
+        <table
+          className="text-sm"
+          style={{ tableLayout: "fixed", width: tableWidth }}
+        >
+          {renderHeader}
+          <tbody>
+            {tableRows.length === 0 && (
+              <tr>
+                <td
+                  colSpan={columnCount}
+                  className="px-4 py-8 text-center text-muted-foreground"
+                >
+                  {emptyLabel}
+                </td>
+              </tr>
+            )}
+            {tableRows.map((row) => renderCell(row))}
+          </tbody>
+        </table>
+      </Card>
+    );
+  }
+
+  const virtualItems = virtualizer.getVirtualItems();
+  const totalSize = virtualizer.getTotalSize();
+  const paddingTop = virtualItems.length > 0 ? virtualItems[0].start : 0;
+  const paddingBottom =
+    virtualItems.length > 0
+      ? totalSize - virtualItems[virtualItems.length - 1].end
+      : 0;
+
+  return (
+    <Card className="p-0">
+      <div
+        ref={scrollRef}
+        className="overflow-auto"
+        style={{ maxHeight: VIRTUAL_VIEWPORT_HEIGHT }}
+      >
+        <table
+          className="text-sm"
+          style={{ tableLayout: "fixed", width: tableWidth }}
+        >
+          {renderHeader}
+          <tbody>
+            {paddingTop > 0 && (
+              <tr style={{ height: paddingTop }} aria-hidden>
+                <td colSpan={columnCount} />
+              </tr>
+            )}
+            {virtualItems.map((vRow) => {
+              const row = tableRows[vRow.index];
+              if (!row) return null;
+              return renderCell(row);
+            })}
+            {paddingBottom > 0 && (
+              <tr style={{ height: paddingBottom }} aria-hidden>
+                <td colSpan={columnCount} />
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 

@@ -1,0 +1,19 @@
+{
+  "name": "@dbcreate/runtime-core",
+  "version": "0.1.0",
+  "description": "Shared schema, permission and query helpers for DBCreate runtime API.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rimraf dist"
+  },
+  "files": ["dist", "README.md"],
+  "license": "MIT",
+  "devDependencies": {
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2"
+  }
+}

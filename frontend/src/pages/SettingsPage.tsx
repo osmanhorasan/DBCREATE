@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n/useT";
 import { LOCALE_LABEL, type MessageKey } from "@/i18n/messages";
+import { ApiKeysCard } from "@/components/ApiKeysCard";
 
 const THEME_OPTIONS: { mode: ThemeMode; labelKey: MessageKey; icon: typeof Sun }[] = [
   { mode: "light", labelKey: "settings.appearance.light", icon: Sun },
@@ -245,6 +246,8 @@ export function SettingsPage() {
           />
         </CardContent>
       </Card>
+
+      {user && <ApiKeysCard />}
 
       {user && (
         <Card className="max-w-2xl">

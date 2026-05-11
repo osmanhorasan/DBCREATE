@@ -1,4 +1,6 @@
 import type {
+  ApiKeyCreateResponse,
+  ApiKeySummary,
   ApiResponse,
   AuditEntry,
   AuditStats,
@@ -12,6 +14,17 @@ import type {
   ListMeta,
   Project,
   Relation,
+  RestApiAction,
+  RestApiAuditEntry,
+  RestApiClient,
+  RestApiClientWithToken,
+  RestApiCodegenResult,
+  RestApiCodegenStack,
+  RestApiPermissionInput,
+  RestApiPermissionsResponse,
+  RestApiProject,
+  RestApiRole,
+  RestApiUser,
   Row,
   SearchRequest,
   Snapshot,
@@ -523,6 +536,195 @@ export class Client {
         query: { dialect },
       }),
     relationActions: () => this.request<string[]>("/api/meta/relation-actions"),
+  };
+
+  // ---------- REST API RUNTIME (management) ----------
+  restApi = {
+    get: (projectId: string) =>
+      this.request<RestApiProject>(`/api/projects/${projectId}/rest-api`),
+    update: (
+      projectId: string,
+      patch: {
+        enabled?: boolean;
+        slug?: string;
+        basePath?: string | null;
+        description?: string | null;
+        rotateSecret?: boolean;
+      },
+    ) =>
+      this.request<RestApiProject>(`/api/projects/${projectId}/rest-api`, {
+        method: "PATCH",
+        body: patch,
+      }),
+    clients: {
+      list: (projectId: string) =>
+        this.request<RestApiClient[]>(
+          `/api/projects/${projectId}/rest-api/clients`,
+        ),
+      create: (
+        projectId: string,
+        input: { name: string; roleIds?: string[] },
+      ) =>
+        this.request<RestApiClientWithToken>(
+          `/api/projects/${projectId}/rest-api/clients`,
+          { method: "POST", body: input },
+        ),
+      revoke: (projectId: string, clientId: string) =>
+        this.request<null>(
+          `/api/projects/${projectId}/rest-api/clients/${clientId}/revoke`,
+          { method: "POST" },
+        ),
+      delete: (projectId: string, clientId: string) =>
+        this.request<null>(
+          `/api/projects/${projectId}/rest-api/clients/${clientId}`,
+          { method: "DELETE" },
+        ),
+    },
+    users: {
+      list: (projectId: string) =>
+        this.request<RestApiUser[]>(
+          `/api/projects/${projectId}/rest-api/users`,
+        ),
+      create: (
+        projectId: string,
+        input: { email: string; password: string; roleIds?: string[] },
+      ) =>
+        this.request<RestApiUser>(`/api/projects/${projectId}/rest-api/users`, {
+          method: "POST",
+          body: input,
+        }),
+      update: (
+        projectId: string,
+        userId: string,
+        patch: {
+          password?: string;
+          status?: "active" | "disabled";
+          roleIds?: string[];
+        },
+      ) =>
+        this.request<RestApiUser>(
+          `/api/projects/${projectId}/rest-api/users/${userId}`,
+          { method: "PATCH", body: patch },
+        ),
+      delete: (projectId: string, userId: string) =>
+        this.request<null>(
+          `/api/projects/${projectId}/rest-api/users/${userId}`,
+          { method: "DELETE" },
+        ),
+    },
+    roles: {
+      list: (projectId: string) =>
+        this.request<RestApiRole[]>(
+          `/api/projects/${projectId}/rest-api/roles`,
+        ),
+      create: (
+        projectId: string,
+        input: { name: string; description?: string | null; isDefault?: boolean },
+      ) =>
+        this.request<RestApiRole>(`/api/projects/${projectId}/rest-api/roles`, {
+          method: "POST",
+          body: input,
+        }),
+      update: (
+        projectId: string,
+        roleId: string,
+        patch: {
+          name?: string;
+          description?: string | null;
+          isDefault?: boolean;
+        },
+      ) =>
+        this.request<RestApiRole>(
+          `/api/projects/${projectId}/rest-api/roles/${roleId}`,
+          { method: "PATCH", body: patch },
+        ),
+      delete: (projectId: string, roleId: string) =>
+        this.request<null>(
+          `/api/projects/${projectId}/rest-api/roles/${roleId}`,
+          { method: "DELETE" },
+        ),
+      setPermissions: (
+        projectId: string,
+        roleId: string,
+        permissions: RestApiPermissionInput[],
+      ) =>
+        this.request<unknown>(
+          `/api/projects/${projectId}/rest-api/roles/${roleId}/permissions`,
+          { method: "PUT", body: { permissions } },
+        ),
+    },
+    permissions: {
+      list: (projectId: string) =>
+        this.request<RestApiPermissionsResponse>(
+          `/api/projects/${projectId}/rest-api/permissions`,
+        ),
+    },
+    audit: {
+      list: (
+        projectId: string,
+        query: { limit?: number; before?: string } = {},
+      ) =>
+        this.request<RestApiAuditEntry[]>(
+          `/api/projects/${projectId}/rest-api/audit`,
+          { query: query as Record<string, string | number | boolean | undefined> },
+        ),
+    },
+    openapiUrl: (projectId: string, download = false) =>
+      this.buildUrl(
+        `/api/projects/${projectId}/rest-api/openapi.json`,
+        download ? { download: true } : undefined,
+      ),
+    codegen: {
+      result: (
+        projectId: string,
+        opts: { stack?: RestApiCodegenStack } = {},
+      ) =>
+        this.request<RestApiCodegenResult>(
+          `/api/projects/${projectId}/rest-api/codegen`,
+          { query: { stack: opts.stack ?? "node-express" } },
+        ),
+      zipUrl: (
+        projectId: string,
+        opts: { stack?: RestApiCodegenStack } = {},
+      ) =>
+        this.buildUrl(`/api/projects/${projectId}/rest-api/codegen`, {
+          stack: opts.stack ?? "node-express",
+          format: "zip",
+        }),
+      downloadZip: async (
+        projectId: string,
+        opts: { stack?: RestApiCodegenStack } = {},
+      ): Promise<Blob> => {
+        const url = this.buildUrl(
+          `/api/projects/${projectId}/rest-api/codegen`,
+          { stack: opts.stack ?? "node-express", format: "zip" },
+        );
+        const response = await this.fetchImpl(url, {
+          headers: this.buildHeaders(),
+        });
+        if (!response.ok) {
+          const text = await response.text();
+          throw new ApiClientError(text || response.statusText, response.status);
+        }
+        return response.blob();
+      },
+    },
+  };
+
+  // Marker re-exports for callers that need the action union.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  restApiActions: RestApiAction[] = ["list", "read", "create", "update", "delete"];
+
+  // ---------- API KEYS ----------
+  apiKeys = {
+    list: () => this.request<ApiKeySummary[]>("/api/api-keys"),
+    create: (name: string) =>
+      this.request<ApiKeyCreateResponse>("/api/api-keys", {
+        method: "POST",
+        body: { name },
+      }),
+    revoke: (keyId: string) =>
+      this.request<void>(`/api/api-keys/${keyId}`, { method: "DELETE" }),
   };
 
   // ---------- DOCS ----------

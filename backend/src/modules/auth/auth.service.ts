@@ -96,6 +96,11 @@ export const getUserByToken = async (token: string): Promise<PublicUser | null> 
   return toPublic(found.user);
 };
 
+export const getUserById = async (userId: string): Promise<PublicUser | null> => {
+  const user = await authRepo.findUserById(userId);
+  return user ? toPublic(user) : null;
+};
+
 export const cleanupExpiredTokens = async (): Promise<number> => {
   return authRepo.deleteExpiredTokens(new Date().toISOString());
 };

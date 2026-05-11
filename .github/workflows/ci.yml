@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build & test (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+
+    env:
+      API_KEY: ci-api-key
+      SQLITE_PATH: ./data/ci.db
+      JWT_SECRET: ci-jwt-secret
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/runtime-core/package-lock.json
+            packages/sdk/package-lock.json
+            backend/package-lock.json
+            api-runtime/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install runtime-core dependencies
+        run: npm --prefix packages/runtime-core ci
+
+      - name: Install sdk dependencies
+        run: npm --prefix packages/sdk ci
+
+      - name: Install backend dependencies
+        run: npm --prefix backend ci
+
+      - name: Install api-runtime dependencies
+        run: npm --prefix api-runtime ci
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Build runtime-core
+        run: npm run build:runtime-core
+
+      - name: Build sdk
+        run: npm run build:sdk
+
+      - name: Build backend
+        run: npm run build:backend
+
+      - name: Build api-runtime
+        run: npm run build:api-runtime
+
+      - name: Lint frontend
+        run: npm --prefix frontend run lint
+
+      - name: Build frontend
+        run: npm run build:frontend
+
+      - name: Test backend
+        run: npm --prefix backend test
+
+      - name: Test api-runtime
+        run: npm --prefix api-runtime test
+
+      - name: Test frontend
+        run: npm --prefix frontend test

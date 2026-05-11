@@ -2,11 +2,10 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/store/auth";
 import { useTheme, type ThemeMode } from "@/store/theme";
 import { Button } from "@/components/ui/button";
-import { CommandPalette, useCommandPalette } from "@/components/CommandPalette";
-import {
-  KeyboardShortcutsDialog,
-  useKeyboardShortcutsDialog,
-} from "@/components/KeyboardShortcutsDialog";
+import { CommandPalette } from "@/components/CommandPalette";
+import { useCommandPalette } from "@/components/useCommandPalette";
+import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
+import { useKeyboardShortcutsDialog } from "@/components/useKeyboardShortcutsDialog";
 import { useT } from "@/i18n/useT";
 import type { MessageKey } from "@/i18n/messages";
 import {

@@ -38,12 +38,19 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 - [x] **Audit istatistikleri özet kartı**: yeni `GET /api/audit/stats?windowDays=&topN=` endpoint'i; `AuditStatsPanel` ile bugünkü/24s/N gün toplam, top action, top resource, günlük dağılım sparkbars ve action/resource breakdown bar'ları. SDK'da `client.audit.stats()` + `AuditStats` tipi.
 - [x] **Şema diff & migration üretimi**: yeni `GET /api/projects/:projectId/snapshots/:snapshotId/diff?compareTo=current|<otherSnapshotId>&dialect=sqlite|postgres|mysql` endpoint'i. Schema diff hesabı isim bazlı eşleme ile (tablolar/kolonlar/indeksler/relations); kolon değişikliklerinde `type/nullable/isPrimary/isUnique/defaultValue` izlenir. Migration üretici SQLite/Postgres/MySQL için uygun ALTER stratejilerini seçer (SQLite kolon değişikliğinde uyarı + recreate önerisi). Frontend SnapshotsPage'de "Karşılaştır" butonu, dialog içinde kıyas/dialect seçimi, eklenen/silinen/değişen tablolar+kolonlar+indeksler+relations için renkli rozet listesi, üretilen SQL için kopyala/indir butonları, uyarı paneli. SDK'da `client.snapshots.diff(projectId, id, { compareTo, dialect })` + `SnapshotDiffResult` tipleri. Backend testleri (4 case) eklendi.
 - [x] **Konfigürasyon dışa aktarımı**: OpenAPI 3.0 spec ve Postman v2.1 koleksiyonu üretimi. Yeni `GET /api/docs/openapi.json` ve `GET /api/docs/postman.json` endpoint'leri (API key gerektirmez, `?download=true` ile attachment); Postman generator `baseUrl/apiKey/token` değişkenleri + path/query parametre eşlemesi yapar. SettingsPage'de "API dokümantasyonu" kartı: Swagger UI'ı yeni sekmede aç, OpenAPI/Postman koleksiyonunu indir, URL kopyala. SDK'da `client.docs.openapiUrl/postmanUrl/swaggerUrl/fetchOpenapi/fetchPostman`.
+- [x] **Multi-key API key yönetimi**: artık her kullanıcı kendi adına birden çok API key üretebilir.
+  - **Migration 008** `api_keys` tablosu (id, user_id (FK → users, CASCADE), name, prefix, key_hash, created_at, last_used_at, revoked_at). Prefix/revoked/user index'leri eklendi.
+  - **Backend modülü `apiKeys/`**: `createApiKey` (256-bit secret, sha256 hash, plaintext sadece response'da bir kez), `listApiKeys`, `revokeApiKey`, `findActiveByRawKey` (prefix ile aday filtre + hash eşleşmesi), `recordKeyUsage` (last_used_at, fire-and-forget). REST endpoints: `GET/POST /api/api-keys`, `DELETE /api/api-keys/:keyId` — JWT login zorunlu, user-scoped.
+  - **Auth middleware**: `x-api-key` header'ı önce env `API_KEY` ile (admin/back-compat), sonra `api_keys` tablosundaki aktif kayıtlarla eşleştirilir; DB key başarılı olursa key sahibi `req.user`'a yapıştırılır (JWT olmadan da kullanılabilir).
+  - **SDK**: `client.apiKeys.list/create/revoke` + `ApiKeySummary` / `ApiKeyCreateResponse` tipleri.
+  - **Frontend**: yeni `components/ApiKeysCard.tsx` — Settings sayfasında "API anahtarları" kartı. Create form, plaintext'i tek seferlik dialog ile gösterir (uyarı + kopyala butonu), liste (aktif/iptal rozeti, prefix, oluşturma + son kullanım), revoke (onaylı). i18n için 22 TR + 22 EN anahtarı eklendi.
+  - **Testler**: `backend/tests/api-keys.test.ts` 8 test — auth zorunluluğu, plaintext one-shot, listede hash sızıntısı yok, DB key ile auth, sahte key reddi, revoke akışı, 404 unknown, kullanıcılar arası izolasyon.
 
 ---
 
 ## 3. Performans ve büyük veri desteği
 
-- [ ] **RowsPage virtualized scrolling** (TanStack Virtual) — 10k+ satır performansı.
+- [x] **RowsPage virtualized scrolling** (TanStack Virtual): `frontend/src/pages/RowsPage.tsx` içine `DataTableBody` bileşeni eklendi; satır sayısı `VIRTUAL_THRESHOLD=50`'yi geçtiğinde `useVirtualizer` ile padding-spacer stratejisi devreye girer (36 px tahmini satır yüksekliği, 12 satır overscan, 560 px viewport, sticky `<thead>`). Mevcut satır seçimi, kolon görünürlüğü, drag-resize, satır içi düzenleme ve çift tıklayarak hücre/satır düzenleme aynen çalışır. `PAGE_SIZE_OPTIONS`'a 500 ve 1000 eklendi.
 - [x] **Tip-bazlı kolon filtreleri**: `frontend/src/lib/filterOps.ts` ile tipine göre operatör listesi (text/number/bool/date/datetime/json), tipine uygun value input (number, date, datetime-local, true/false select). Field değiştiğinde geçersiz operatör otomatik default'a düşer; `isNull/isNotNull` value alanını gizler.
 - [ ] **Server-side pagination optimizasyonları** (mevcut LIMIT/OFFSET üstüne keyset pagination opsiyonu).
 - [x] **ER görünümü zoom/pan + minimap**: RelationsPage ER canvas artık boş alanda sürükleyerek pan, mouse wheel ve +/- butonlarıyla zoom, "Sığdır" ve "Görünümü sıfırla" kontrolleri, kalıcı viewport state (`dbcreate.er.view.*`) ve sağ alt minimap destekli. Kart sürükleme koordinatları zoom/pan altında doğru çalışır.
@@ -52,10 +59,26 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 
 ## 4. Test ve CI/CD
 
-- [ ] **Frontend smoke testleri**: Vitest + React Testing Library — store’lar, `useT`, AppShell render.
+- [x] **Frontend smoke testleri**: Vitest + React Testing Library + jsdom kuruldu (`frontend/vitest.config.ts`, `src/test/setup.ts`). 8 test dosyasında **30 test** geçer: `useT` (TR/EN + interpolasyon + fallback), `useLocale` / `useTheme` / `useAuth` / `useSettings` store'ları, `filterOps` pure fonksiyonları, `NotFoundPage` render (her iki dil), loading skeleton'ları. CI workflow'u `npm --prefix frontend test`'i de koşturur. `tsconfig.app.json` `*.test.ts(x)` dosyalarını exclude eder.
 - [ ] **Playwright e2e**: login → proje oluştur → tablo → satır akışı.
-- [ ] **GitHub Actions CI**: `lint + tsc + build + backend test` matrix (Node 20/22).
-- [ ] **Backend test kapsamı**: relations cascade, snapshot restore edge case’leri.
+- [x] **Structured logging (pino + request-id)**: backend + api-runtime ortak desen. Dev'de `pino-pretty` renkli/tek satır, prod'da JSON. `customLogLevel` ile 4xx → warn, 5xx → error. `Authorization`/`x-api-key`/`x-api-client-token` redact. `x-request-id` header otomatik üretim + client echo (CORS exposed). `LOG_LEVEL` env (test → silent). 3 yeni test (`backend/tests/request-id.test.ts`).
+- [x] **Multi-key API key yönetimi**: migration 008 + backend `apiKeys/` modülü + middleware DB-key lookup + SDK + `frontend/src/components/ApiKeysCard.tsx` (Settings sayfasında) + 8 backend test. Plaintext sadece bir kez gösterilir (dialog), prefix indexli aday filtre + sha256 eşleşme, user-scoped revoke.
+- [x] **Self-hosting kılavuzu**: `docs/self-hosting.md` — PM2 ecosystem config, nginx reverse-proxy (HTTPS dahil), `sqlite3 .backup` ile cron'lu tutarlı yedek, env var referans tablosu, request-id/health/log örnekleri, güvenlik kontrol listesi.
+- [x] **README genişletmesi**: özellik tablosu, mermaid mimari diyagramı, 5-süreçli dev workflow tablosu, tüm script'ler, backend + api-runtime env referansı, badge'ler (CI, node, tests), profesyonelleşme paketi özeti.
+- [x] **GitHub Actions CI**: `.github/workflows/ci.yml` — Node 20 + 22 matrix (ubuntu-latest), concurrency cancel, npm cache (root + 5 workspace lockfile), sırayla `npm ci` × 6 → build (runtime-core → sdk → backend → api-runtime) → frontend lint + build → backend test + api-runtime test. Eski backend-only `backend/.github/workflows/ci.yml` kaldırıldı. Root'a `test:all` ve `lint` script'leri eklendi.
+- [ ] **Lint hijyen pass**: React 19 + Compiler kuralları (`react-hooks/set-state-in-effect`, `preserve-caught-error`) yeni eklendi ve şu an `warn` olarak çıkıyor; ~18 yeri tek tek refactor edip rule'ları tekrar `error`'a çekmek gerek.
+- [x] **Backend test kapsamı**: 3 yeni test dosyası + 13 yeni test eklendi (toplam **68 backend testi** + 4 api-runtime).
+  - `backend/tests/relations-cascade.test.ts` (5 test): relation list/delete, **kolon silindiğinde ilişki cascade**, **tablo silindiğinde kolonlar + indexler cascade**, **proje silindiğinde tüm alt kaynaklar (snapshot dahil) cascade**.
+  - `backend/tests/snapshot-restore-edge.test.ts` (5 test): 404 on unknown snapshot, original project untouched after restore, **restore preserves snapshot shape even after schema edits** (yeni kolon yok olur, yeni satır görünmez), aynı snapshot birden çok kez restore edilebilir, silinen snapshot için restore 404.
+  - `backend/tests/request-id.test.ts` (3 test): `x-request-id` header otomatik üretimi, client-supplied id'nin echo'lanması, her istek için yeni id.
+  - **Bug fix**: `backend/src/db/sqlite.ts` ve `api-runtime/src/db.ts` — SQLite bağlantısı açıldığında `PRAGMA foreign_keys = ON` eksikti; eklendi. Mevcut FK CASCADE tanımları (002, 007 migration'larında) bu sayede ilk defa gerçekten devreye girdi.
+- [x] **Structured logging (pino + request-id)**: Backend ve api-runtime'a `pino` + `pino-http` + `pino-pretty` (dev-only) entegre edildi. Yeni modüller: `backend/src/shared/logger.ts`, `api-runtime/src/logger.ts`. `httpLogger`:
+  - Her istek için `x-request-id` üretir veya client'tan gelen değeri korur; response header'a yansıtır (CORS `exposedHeaders`'a eklendi).
+  - Status koda göre log seviyesi: 5xx → error, 4xx → warn, diğer → info.
+  - `Authorization` ve `x-api-key` / `x-api-client-token` header'ları redact edilir.
+  - `env.logLevel` resolver'ı: `LOG_LEVEL` env > NODE_ENV=test → silent > NODE_ENV=production → info > default → debug. Test çıktıları artık temiz.
+  - Üretimde JSON, dev'de `pino-pretty` tek satır renkli format. `console.log`/`console.error` kullanımı server bootstrap'inden temizlendi.
+  - `morgan` import'ları kaldırıldı (codegen şablonundaki Express çıktısı hâlâ morgan kullanır; canlı uygulamalar artık pino).
 
 ---
 
@@ -76,7 +99,31 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 
 ---
 
-## 7. Uzun vade
+## 7. REST API Create (Yeni ana faz)
+
+DBCreate projelerinden yönetilebilir REST API üretme/sunma sistemi. Studio yönetim API'sinden bağımsız çalışan ama aynı monorepo + aynı SQLite üzerinden çalışan bağlı bir runtime. İki aşamalı:
+
+### Faz 1: Dinamik runtime (öncelik)
+
+- [x] **Plan dokümanı**: `.cursor/plans/rest_api_create_*.plan.md` — kapsam, mimari, DB tabloları, auth modeli, faz 1/faz 2 iş planı kayıt altında.
+- [x] **DB tabloları (007 migration)**: `api_projects`, `api_clients`, `api_users`, `api_user_tokens`, `api_roles`, `api_user_roles`, `api_client_roles`, `api_permissions`, `api_audit_logs`.
+- [x] **Studio backend yönetim modülü** (`backend/src/modules/apiRuntime/`): runtime config + client tokenları + kullanıcılar + roller + izinler + audit + OpenAPI/codegen endpoint'leri.
+- [x] **Shared runtime core** (`packages/runtime-core/`): types, validation, permission, query parser ve OpenAPI generator (CRUD/auth/codegen tarafından paylaşılır).
+- [x] **`api-runtime` uygulaması**: ayrı port (default 3100), public `/p/:slug/:table` CRUD + `/p/:slug/auth/login,refresh` + `/p/:slug/me` + JWT + API client token + audit middleware.
+- [x] **Runtime OpenAPI generator**: proje şemasından runtime spec; Studio panelinden (`GET /api/projects/:projectId/rest-api/openapi.json`) ve public `/openapi/:slug.json` üzerinden erişilir.
+- [x] **SDK + Frontend yönetim paneli**: SDK `restApi` namespace; yeni rota `/projects/:projectId/rest-api` ve `ProjectDetailPage` sol nav linki; durum/clients/users/roller/permissions/endpoint'ler/audit kartları.
+- [x] **Testler**: management endpoint'leri (`backend/tests/api-runtime-management.test.ts` 9/9), runtime CRUD + auth + permission akışı (`api-runtime/tests/runtime-crud.test.ts` 4/4), OpenAPI ve codegen scaffold testleri.
+
+### Faz 2: Code generator (sonraki)
+
+- [x] **Generator modülü** (`backend/src/modules/codegen/codegen.service.ts`): node-express çıktısı; package.json + tsconfig + .env.example + .gitignore + README + öngörülmüş `openapi.json` (runtime-core'dan) + `src/env.ts` + `src/db.ts` (SQLite DDL + WAL) + `src/auth.ts` (x-api-key/Bearer) + `src/schema.ts` (zod create/update/query schema + encode/decode helpers) + `src/server.ts` + `src/routes/index.ts` + her tablo için `src/routes/{table}.routes.ts` (list/read/create/update/delete + sort/limit/offset/fields).
+- [x] **ZIP indirme + SDK**: `GET /api/projects/:id/rest-api/codegen?format=zip` (jszip ile streaming arşiv). SDK `client.restApi.codegen.result/zipUrl/downloadZip` metodları + `RestApiCodegenResult/RestApiCodegenStack/RestApiCodegenFile` tipleri.
+- [x] **Frontend code generator kartı**: `RestApiPage` içinde `CodegenCard` — stack seçimi + önizleme yenile + dosya listesi (boyut bilgisi ile) + ZIP indirme + i18n anahtarları.
+- [x] **Generated project kalite kapısı**: `backend/scripts/codegen-quality-gate.ts` betiği üretilen projeyi geçici klasöre yazıp `npm install && npm run build`'i çalıştırır; node-express çıktısı bu kapıyı geçti (250 paket kuruldu, `tsc` temiz). `backend/tests/codegen.test.ts` 5 testle dosya yapısı, içerik (zod, SQL DDL, auth) ve ZIP'i doğrular.
+
+---
+
+## 8. Uzun vade
 
 - [ ] **Masaüstü paketi** (Tauri tercih) — tek tıkla kurulan offline app.
 - [ ] **Multi-user collaboration**: aynı projede birden fazla kullanıcı + rol (RBAC).

@@ -76,6 +76,20 @@ export type ListMeta = {
 export type AuthUser = { id: string; email: string };
 export type AuthSession = { user: AuthUser; token: string; expiresAt: string };
 
+export type ApiKeySummary = {
+  id: string;
+  userId: string | null;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+};
+
+export type ApiKeyCreateResponse = ApiKeySummary & {
+  rawKey: string;
+};
+
 export type FilterOp =
   | "eq"
   | "ne"
@@ -276,3 +290,108 @@ export type CanonicalType =
   | "json";
 
 export type Dialect = "mysql" | "postgres" | "sqlite";
+
+export type RestApiAction = "list" | "read" | "create" | "update" | "delete";
+
+export type RestApiProject = {
+  id: string;
+  projectId: string;
+  slug: string;
+  enabled: boolean;
+  basePath: string | null;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type RestApiClient = {
+  id: string;
+  apiProjectId: string;
+  name: string;
+  prefix: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  roles: string[];
+};
+
+export type RestApiClientWithToken = {
+  client: RestApiClient;
+  token: string;
+};
+
+export type RestApiUser = {
+  id: string;
+  apiProjectId: string;
+  email: string;
+  status: "active" | "disabled";
+  createdAt: string;
+  updatedAt: string;
+  roles: string[];
+};
+
+export type RestApiRole = {
+  id: string;
+  apiProjectId: string;
+  name: string;
+  description: string | null;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type RestApiPermission = {
+  id: string;
+  apiProjectId: string;
+  roleId: string;
+  tableId: string | null;
+  action: RestApiAction;
+  conditionJson: string | null;
+  fieldMaskJson: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type RestApiPermissionInput = {
+  tableId: string | null;
+  action: RestApiAction;
+  conditionJson?: string | null;
+  fieldMaskJson?: string | null;
+};
+
+export type RestApiPermissionsResponse = {
+  actions: RestApiAction[];
+  permissions: RestApiPermission[];
+};
+
+export type RestApiAuditEntry = {
+  id: string;
+  apiProjectId: string;
+  actorKind: "user" | "client" | "anonymous";
+  actorId: string | null;
+  actorLabel: string | null;
+  method: string;
+  path: string;
+  tableName: string | null;
+  action: string | null;
+  statusCode: number;
+  ip: string | null;
+  userAgent: string | null;
+  durationMs: number | null;
+  createdAt: string;
+};
+
+export type RestApiCodegenStack = "node-express";
+
+export type RestApiCodegenFile = {
+  path: string;
+  content: string;
+};
+
+export type RestApiCodegenResult = {
+  projectId: string;
+  slug: string;
+  stack: RestApiCodegenStack;
+  files: RestApiCodegenFile[];
+};

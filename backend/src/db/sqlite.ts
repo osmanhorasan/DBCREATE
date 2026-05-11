@@ -60,6 +60,8 @@ export const getDb = async (): Promise<Database> => {
     driver: sqlite3.Database,
   });
 
+  await db.exec("PRAGMA foreign_keys = ON;");
+
   await runMigrations(db);
 
   return db;

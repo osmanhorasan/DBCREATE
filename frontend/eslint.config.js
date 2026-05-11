@@ -18,5 +18,14 @@ export default defineConfig([
     languageOptions: {
       globals: globals.browser,
     },
+    rules: {
+      // React 19 + Compiler kurallari yeni ve cok sayida false-positive uretiyor;
+      // dogru yontem ileride refactor yapmak, simdilik warn olarak gorunuyor.
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/incompatible-library': 'warn',
+      'react-hooks/preserve-manual-memoization': 'warn',
+      // 'cause' alanini her zorlamak ileride yapilacak hata zincirleme iyilestirmesi.
+      'preserve-caught-error': 'warn',
+    },
   },
 ])

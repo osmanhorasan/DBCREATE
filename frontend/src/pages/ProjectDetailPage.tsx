@@ -26,6 +26,7 @@ import {
   X,
   BookmarkPlus,
   LibraryBig,
+  Globe2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/i18n/useT";
@@ -162,6 +163,13 @@ export function ProjectDetailPage() {
           >
             <Download className="h-3.5 w-3.5" />
             {t("projectDetail.nav.export")}
+          </Link>
+          <Link
+            to={`/projects/${projectId}/rest-api`}
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <Globe2 className="h-3.5 w-3.5" />
+            {t("restApi.nav")}
           </Link>
         </div>
         <div className="mb-2 flex items-center justify-between px-1">

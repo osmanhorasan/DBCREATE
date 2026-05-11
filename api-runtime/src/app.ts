@@ -1,0 +1,112 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import cors from "cors";
+import rateLimit from "express-rate-limit";
+import { ZodError } from "zod";
+import { resolveProject, authenticate } from "./middleware";
+import { buildAuthRouter, buildMeRouter } from "./routes/auth.routes";
+import { buildDataRouter } from "./routes/data.routes";
+import { writeAudit } from "./audit";
+import { fail } from "./response";
+import { getRuntimeSchemaBySlug } from "./schema-resolver";
+import { buildRuntimeOpenApi } from "@dbcreate/runtime-core";
+import { httpLogger, logger } from "./logger";
+
+const auditWrapper = (req: Request, res: Response, next: NextFunction) => {
+  const start = Date.now();
+  res.on("finish", () => {
+    const runtime = req.runtime;
+    if (!runtime) return;
+    const duration = Date.now() - start;
+    void writeAudit({
+      apiProjectId: runtime.project.apiProjectId,
+      actorKind: runtime.actor?.kind ?? "anonymous",
+      actorId: runtime.actor?.id ?? null,
+      actorLabel: runtime.actor?.label ?? null,
+      method: req.method,
+      path: req.originalUrl,
+      tableName: typeof req.params.tableName === "string" ? req.params.tableName : null,
+      action: null,
+      statusCode: res.statusCode,
+      ip: req.ip ?? null,
+      userAgent: req.header("user-agent") ?? null,
+      durationMs: duration,
+    }).catch(() => undefined);
+  });
+  next();
+};
+
+export const createRuntimeApp = () => {
+  const app = express();
+  app.use(cors({ origin: true, exposedHeaders: ["Content-Disposition", "x-request-id"] }));
+  app.use(httpLogger);
+  app.use(
+    rateLimit({
+      windowMs: 60 * 1000,
+      max: 600,
+      standardHeaders: true,
+      legacyHeaders: false,
+    }),
+  );
+  app.use(express.json({ limit: "5mb" }));
+
+  app.get("/health", (_req, res) => res.json({ ok: true, runtime: "ok" }));
+  app.get("/", (_req, res) => {
+    res.json({
+      ok: true,
+      message: "DBCreate API Runtime",
+      endpoints: [
+        "GET /health",
+        "GET /openapi/:projectSlug.json",
+        "POST /p/:projectSlug/auth/login",
+        "POST /p/:projectSlug/auth/refresh",
+        "GET /p/:projectSlug/me",
+        "GET/POST /p/:projectSlug/:tableName",
+        "GET/PATCH/DELETE /p/:projectSlug/:tableName/:rowId",
+      ],
+    });
+  });
+
+  app.get("/openapi/:projectSlug.json", async (req, res, next) => {
+    try {
+      const slug = req.params.projectSlug;
+      const project = await getRuntimeSchemaBySlug(slug);
+      if (!project) return res.status(404).json(fail("Proje bulunamadi."));
+      const doc = buildRuntimeOpenApi(project, { serverUrl: `/p/${slug}` });
+      if (req.query.download === "true") {
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${slug}-openapi.json"`,
+        );
+      }
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      return res.send(JSON.stringify(doc, null, 2));
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.use(
+    "/p/:projectSlug",
+    resolveProject,
+    authenticate,
+    auditWrapper,
+    (() => {
+      const router = express.Router({ mergeParams: true });
+      router.use("/auth", buildAuthRouter());
+      router.use(buildMeRouter());
+      router.use(buildDataRouter());
+      return router;
+    })(),
+  );
+
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (error instanceof ZodError) {
+      return res.status(400).json(fail("Validation hatasi.", error.issues));
+    }
+    const message = error instanceof Error ? error.message : "Beklenmeyen hata.";
+    logger.error({ err: error, reqId: req.id, path: req.path }, "unhandled-error");
+    return res.status(500).json(fail(message));
+  });
+
+  return app;
+};

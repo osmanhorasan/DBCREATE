@@ -1,10 +1,10 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import morgan from "morgan";
 import rateLimit from "express-rate-limit";
 import swaggerUi from "swagger-ui-express";
 import { ZodError } from "zod";
+import { httpLogger, logger } from "./shared/logger";
 import { projectRouter } from "./modules/project/project.routes";
 import { schemaRouter } from "./modules/schema/schema.routes";
 import { dataRouter } from "./modules/data/data.routes";
@@ -21,6 +21,10 @@ import {
   userTemplatesRouter,
   projectFromUserTemplateRouter,
 } from "./modules/userTemplates/userTemplates.routes";
+import { apiRuntimeRouter } from "./modules/apiRuntime/apiRuntime.routes";
+import { apiKeysRouter } from "./modules/apiKeys/apiKeys.routes";
+import { findActiveByRawKey, recordKeyUsage } from "./modules/apiKeys/apiKeys.service";
+import { getUserById } from "./modules/auth/auth.service";
 import { attachUserFromToken } from "./modules/auth/auth.middleware";
 import { requireProjectAccess } from "./modules/project/project.middleware";
 import { cleanupExpiredTokens } from "./modules/auth/auth.service";
@@ -42,10 +46,10 @@ export const createApp = async () => {
     cors({
       origin: true,
       credentials: false,
-      exposedHeaders: ["Content-Disposition"],
+      exposedHeaders: ["Content-Disposition", "x-request-id"],
     }),
   );
-  app.use(morgan("dev"));
+  app.use(httpLogger);
   app.use(
     rateLimit({
       windowMs: 60 * 1000,
@@ -56,21 +60,40 @@ export const createApp = async () => {
   );
   app.use(express.json({ limit: "25mb" }));
 
-  app.use((req, res, next) => {
+  app.use(async (req, res, next) => {
     if (req.path === "/health" || req.path.startsWith("/api/docs")) {
       return next();
+    }
+
+    const incomingApiKey = req.header("x-api-key");
+    if (!incomingApiKey) {
+      return res.status(401).json(fail("Yetkisiz istek."));
+    }
+
+    if (apiKey && incomingApiKey === apiKey) {
+      return next();
+    }
+
+    try {
+      const dbKey = await findActiveByRawKey(incomingApiKey);
+      if (dbKey) {
+        void recordKeyUsage(dbKey.id);
+        if (dbKey.user_id) {
+          const owner = await getUserById(dbKey.user_id);
+          if (owner) {
+            req.user = owner;
+          }
+        }
+        return next();
+      }
+    } catch {
+      // DB lookup hatalari sessiz gec; 401 ile devam et
     }
 
     if (!apiKey) {
       return res.status(500).json(fail("API_KEY tanimli degil. Ortam degiskenine API_KEY ekleyin."));
     }
-
-    const incomingApiKey = req.header("x-api-key");
-    if (incomingApiKey !== apiKey) {
-      return res.status(401).json(fail("Yetkisiz istek."));
-    }
-
-    return next();
+    return res.status(401).json(fail("Yetkisiz istek."));
   });
 
   app.use(attachUserFromToken);
@@ -110,6 +133,18 @@ export const createApp = async () => {
         "POST /api/projects/:projectId/snapshots",
         "GET /api/projects/:projectId/snapshots/:snapshotId/diff?compareTo=current|<id>&dialect=sqlite|postgres|mysql",
         "POST /api/projects/:projectId/snapshots/:snapshotId/restore",
+        "GET /api/projects/:projectId/rest-api",
+        "PATCH /api/projects/:projectId/rest-api",
+        "GET/POST /api/projects/:projectId/rest-api/clients",
+        "DELETE /api/projects/:projectId/rest-api/clients/:clientId",
+        "POST /api/projects/:projectId/rest-api/clients/:clientId/revoke",
+        "GET/POST /api/projects/:projectId/rest-api/users",
+        "PATCH/DELETE /api/projects/:projectId/rest-api/users/:userId",
+        "GET/POST /api/projects/:projectId/rest-api/roles",
+        "PATCH/DELETE /api/projects/:projectId/rest-api/roles/:roleId",
+        "GET /api/projects/:projectId/rest-api/permissions",
+        "PUT /api/projects/:projectId/rest-api/roles/:roleId/permissions",
+        "GET /api/projects/:projectId/rest-api/audit",
         "GET /api/projects/:projectId/backup?download=true",
         "POST /api/projects/restore",
         "GET /api/templates",
@@ -138,6 +173,7 @@ export const createApp = async () => {
   app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
   app.use("/api/auth", authRouter);
+  app.use("/api/api-keys", apiKeysRouter);
   app.use("/api/templates", templatesRouter);
   app.use("/api/user-templates", userTemplatesRouter);
   app.use("/api/projects/restore", backupRestoreRouter);
@@ -145,6 +181,7 @@ export const createApp = async () => {
   app.use("/api/projects", projectRouter);
   app.use("/api/projects/:projectId/backup", requireProjectAccess, backupExportRouter);
   app.use("/api/projects/:projectId/snapshots", requireProjectAccess, snapshotsRouter);
+  app.use("/api/projects/:projectId/rest-api", requireProjectAccess, apiRuntimeRouter);
   app.use(
     "/api/projects/:projectId/tables/from-user-template",
     requireProjectAccess,
@@ -155,7 +192,7 @@ export const createApp = async () => {
   app.use("/api/projects/:projectId/export", requireProjectAccess, exportRouter);
   app.use("/api/meta", metaRouter);
 
-  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((error: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof ApiError) {
       return res.status(error.statusCode).json(fail(error.message));
     }
@@ -169,6 +206,7 @@ export const createApp = async () => {
     }
 
     const message = error instanceof Error ? error.message : "Beklenmeyen hata.";
+    logger.error({ err: error, reqId: req.id, path: req.path }, "unhandled-error");
     return res.status(500).json(fail(message));
   });
 
