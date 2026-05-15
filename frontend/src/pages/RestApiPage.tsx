@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useMutation,
@@ -360,6 +360,16 @@ function ClientsCard(props: {
   const [name, setName] = useState("");
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [newToken, setNewToken] = useState<string | null>(null);
+  const defaultRoleIds = useMemo(
+    () => props.roles.filter((role) => role.isDefault).map((role) => role.id),
+    [props.roles],
+  );
+
+  useEffect(() => {
+    if (selectedRoles.length === 0 && defaultRoleIds.length > 0) {
+      setSelectedRoles(defaultRoleIds);
+    }
+  }, [defaultRoleIds, selectedRoles.length]);
 
   const createMut = useMutation({
     mutationFn: () =>
@@ -526,6 +536,16 @@ function UsersCard(props: {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const defaultRoleIds = useMemo(
+    () => props.roles.filter((role) => role.isDefault).map((role) => role.id),
+    [props.roles],
+  );
+
+  useEffect(() => {
+    if (selectedRoles.length === 0 && defaultRoleIds.length > 0) {
+      setSelectedRoles(defaultRoleIds);
+    }
+  }, [defaultRoleIds, selectedRoles.length]);
 
   const createMut = useMutation({
     mutationFn: () =>

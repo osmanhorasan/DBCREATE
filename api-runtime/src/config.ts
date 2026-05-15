@@ -20,10 +20,19 @@ const resolveLogLevel = (): LogLevel => {
   return process.env.NODE_ENV === "production" ? "info" : "debug";
 };
 
+/**
+ * Default SQLite path: Studio backend ile aynı dosyayı paylaşır
+ * (monorepo dev modunda iki ayrı process aynı veritabanını okur/yazar).
+ * Override: SQLITE_PATH env değişkeni.
+ *
+ * Migration dosyaları Studio backend'in kaynak dizininden okunur.
+ * Override: MIGRATIONS_DIR env değişkeni.
+ */
 export const env = {
   port: intFromEnv("API_RUNTIME_PORT", 3100),
   host: process.env.API_RUNTIME_HOST ?? "127.0.0.1",
-  sqlitePath: process.env.SQLITE_PATH || "./data/nocode.db",
+  sqlitePath: process.env.SQLITE_PATH || "../backend/data/nocode.db",
+  migrationsDir: process.env.MIGRATIONS_DIR || "",
   jwtTtlSeconds: intFromEnv("API_RUNTIME_TOKEN_TTL", 60 * 60),
   jwtRefreshTtlSeconds: intFromEnv(
     "API_RUNTIME_REFRESH_TTL",

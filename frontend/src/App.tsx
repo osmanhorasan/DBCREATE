@@ -42,6 +42,9 @@ const RelationsPage = lazy(() =>
 const RestApiPage = lazy(() =>
   import("@/pages/RestApiPage").then((m) => ({ default: m.RestApiPage })),
 );
+const AdminPanelPage = lazy(() =>
+  import("@/pages/AdminPanelPage").then((m) => ({ default: m.AdminPanelPage })),
+);
 const NotFoundPage = lazy(() =>
   import("@/pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })),
 );
@@ -77,6 +80,7 @@ export default function App() {
                 <Route path="/projects/:projectId/relations" element={<RelationsPage />} />
                 <Route path="/projects/:projectId/export" element={<ExportPage />} />
                 <Route path="/projects/:projectId/rest-api" element={<RestApiPage />} />
+                <Route path="/projects/:projectId/admin-panel" element={<AdminPanelPage />} />
                 <Route
                   path="/projects/:projectId/tables/:tableId/rows"
                   element={<RowsPage />}

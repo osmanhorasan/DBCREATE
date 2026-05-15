@@ -27,6 +27,7 @@ import {
   BookmarkPlus,
   LibraryBig,
   Globe2,
+  LayoutDashboard,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/i18n/useT";
@@ -170,6 +171,13 @@ export function ProjectDetailPage() {
           >
             <Globe2 className="h-3.5 w-3.5" />
             {t("restApi.nav")}
+          </Link>
+          <Link
+            to={`/projects/${projectId}/admin-panel`}
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <LayoutDashboard className="h-3.5 w-3.5" />
+            {t("adminPanel.nav")}
           </Link>
         </div>
         <div className="mb-2 flex items-center justify-between px-1">

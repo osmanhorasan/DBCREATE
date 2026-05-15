@@ -1,4 +1,10 @@
 import type {
+  AdminFieldOverride,
+  AdminFieldOverrideInputType,
+  AdminPanelCodegenResult,
+  AdminPanelCodegenStack,
+  AdminPanelProject,
+  AdminResource,
   ApiKeyCreateResponse,
   ApiKeySummary,
   ApiResponse,
@@ -714,6 +720,126 @@ export class Client {
   // Marker re-exports for callers that need the action union.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   restApiActions: RestApiAction[] = ["list", "read", "create", "update", "delete"];
+
+  // ---------- ADMIN PANEL (management) ----------
+  adminPanel = {
+    get: (projectId: string) =>
+      this.request<AdminPanelProject>(
+        `/api/projects/${projectId}/admin-panel`,
+      ),
+    update: (
+      projectId: string,
+      patch: {
+        enabled?: boolean;
+        slug?: string;
+        title?: string;
+        description?: string | null;
+        themeJson?: string | null;
+      },
+    ) =>
+      this.request<AdminPanelProject>(
+        `/api/projects/${projectId}/admin-panel`,
+        { method: "PATCH", body: patch },
+      ),
+    bootstrap: (projectId: string) =>
+      this.request<AdminResource[]>(
+        `/api/projects/${projectId}/admin-panel/bootstrap`,
+        { method: "POST" },
+      ),
+    listResources: (projectId: string) =>
+      this.request<AdminResource[]>(
+        `/api/projects/${projectId}/admin-panel/resources`,
+      ),
+    updateResource: (
+      projectId: string,
+      resourceId: string,
+      patch: {
+        label?: string;
+        icon?: string | null;
+        visible?: boolean;
+        sortOrder?: number;
+        listConfigJson?: string | null;
+        formConfigJson?: string | null;
+      },
+    ) =>
+      this.request<AdminResource>(
+        `/api/projects/${projectId}/admin-panel/resources/${resourceId}`,
+        { method: "PATCH", body: patch },
+      ),
+    deleteResource: (projectId: string, resourceId: string) =>
+      this.request<void>(
+        `/api/projects/${projectId}/admin-panel/resources/${resourceId}`,
+        { method: "DELETE" },
+      ),
+    listFields: (projectId: string, resourceId: string) =>
+      this.request<AdminFieldOverride[]>(
+        `/api/projects/${projectId}/admin-panel/resources/${resourceId}/fields`,
+      ),
+    upsertField: (
+      projectId: string,
+      resourceId: string,
+      data: {
+        columnId: string;
+        label?: string | null;
+        helpText?: string | null;
+        inputType?: AdminFieldOverrideInputType | null;
+        visibleInList?: boolean | null;
+        visibleInForm?: boolean | null;
+        readonly?: boolean | null;
+        required?: boolean | null;
+        optionsJson?: string | null;
+        sortOrder?: number;
+      },
+    ) =>
+      this.request<AdminFieldOverride>(
+        `/api/projects/${projectId}/admin-panel/resources/${resourceId}/fields`,
+        { method: "PUT", body: data },
+      ),
+    deleteField: (
+      projectId: string,
+      resourceId: string,
+      overrideId: string,
+    ) =>
+      this.request<void>(
+        `/api/projects/${projectId}/admin-panel/resources/${resourceId}/fields/${overrideId}`,
+        { method: "DELETE" },
+      ),
+    codegen: {
+      result: (
+        projectId: string,
+        opts: { stack?: AdminPanelCodegenStack } = {},
+      ) =>
+        this.request<AdminPanelCodegenResult>(
+          `/api/projects/${projectId}/admin-panel/codegen`,
+          { query: { stack: opts.stack ?? "react-vite" } },
+        ),
+      zipUrl: (
+        projectId: string,
+        opts: { stack?: AdminPanelCodegenStack } = {},
+      ) =>
+        this.buildUrl(`/api/projects/${projectId}/admin-panel/codegen`, {
+          stack: opts.stack ?? "react-vite",
+          format: "zip",
+        }),
+      downloadZip: async (
+        projectId: string,
+        opts: { stack?: AdminPanelCodegenStack } = {},
+      ): Promise<Blob> => {
+        const url = this.buildUrl(
+          `/api/projects/${projectId}/admin-panel/codegen`,
+          { stack: opts.stack ?? "react-vite", format: "zip" },
+        );
+        const response = await this.fetchImpl(url, {
+          headers: this.buildHeaders(),
+        });
+        if (!response.ok) {
+          const text = await response.text();
+          throw new ApiClientError(text || response.statusText, response.status);
+        }
+        return response.blob();
+      },
+    },
+  };
 
   // ---------- API KEYS ----------
   apiKeys = {

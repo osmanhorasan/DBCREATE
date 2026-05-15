@@ -406,6 +406,17 @@ const loadRoleNamesForUser = async (apiUserId: string) => {
   return rows.map((r) => r.name);
 };
 
+const loadDefaultRoleIds = async (apiProjectId: string) => {
+  const db = await getDb();
+  const rows = await db.all<{ id: string }[]>(
+    `SELECT id FROM api_roles
+       WHERE api_project_id = ? AND is_default = 1
+       ORDER BY name ASC`,
+    apiProjectId,
+  );
+  return rows.map((r) => r.id);
+};
+
 export const listClients = async (apiProjectId: string): Promise<ApiClient[]> => {
   const db = await getDb();
   const rows = await db.all<ApiClientRow[]>(
@@ -551,7 +562,9 @@ export const createUser = async (
     now,
     now,
   );
-  for (const roleId of input.roleIds) {
+  const roleIds =
+    input.roleIds.length > 0 ? input.roleIds : await loadDefaultRoleIds(apiProjectId);
+  for (const roleId of roleIds) {
     await db.run(
       `INSERT OR IGNORE INTO api_user_roles (api_user_id, role_id) VALUES (?, ?)`,
       id,

@@ -395,3 +395,77 @@ export type RestApiCodegenResult = {
   stack: RestApiCodegenStack;
   files: RestApiCodegenFile[];
 };
+
+export type AdminPanelProject = {
+  id: string;
+  projectId: string;
+  slug: string;
+  enabled: boolean;
+  title: string;
+  description: string | null;
+  themeJson: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminResource = {
+  id: string;
+  adminProjectId: string;
+  tableId: string;
+  tableName: string;
+  label: string;
+  icon: string | null;
+  visible: boolean;
+  sortOrder: number;
+  listConfigJson: string | null;
+  formConfigJson: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminFieldOverrideInputType =
+  | "text"
+  | "textarea"
+  | "number"
+  | "boolean"
+  | "date"
+  | "datetime"
+  | "select"
+  | "relation"
+  | "json"
+  | "password"
+  | "email"
+  | "url";
+
+export type AdminPanelCodegenStack = "react-vite";
+
+export type AdminPanelCodegenFile = {
+  path: string;
+  content: string;
+};
+
+export type AdminPanelCodegenResult = {
+  projectId: string;
+  slug: string;
+  title: string;
+  stack: AdminPanelCodegenStack;
+  files: AdminPanelCodegenFile[];
+};
+
+export type AdminFieldOverride = {
+  id: string;
+  adminResourceId: string;
+  columnId: string;
+  columnName: string;
+  label: string | null;
+  helpText: string | null;
+  inputType: AdminFieldOverrideInputType | null;
+  visibleInList: boolean | null;
+  visibleInForm: boolean | null;
+  readonly: boolean | null;
+  required: boolean | null;
+  optionsJson: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+};

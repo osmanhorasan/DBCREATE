@@ -13,6 +13,18 @@ import { httpLogger, logger } from "./logger";
 
 const auditWrapper = (req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
+  // Snapshot request fields synchronously; Express 5 may detach `req.params`
+  // by the time the `finish` event fires.
+  const method = req.method;
+  const originalUrl = req.originalUrl;
+  const ip = req.ip ?? null;
+  const userAgent = req.header("user-agent") ?? null;
+  const paramsSnapshot = (req.params ?? {}) as Record<string, unknown>;
+  const tableName =
+    typeof paramsSnapshot.tableName === "string"
+      ? (paramsSnapshot.tableName as string)
+      : null;
+
   res.on("finish", () => {
     const runtime = req.runtime;
     if (!runtime) return;
@@ -22,13 +34,13 @@ const auditWrapper = (req: Request, res: Response, next: NextFunction) => {
       actorKind: runtime.actor?.kind ?? "anonymous",
       actorId: runtime.actor?.id ?? null,
       actorLabel: runtime.actor?.label ?? null,
-      method: req.method,
-      path: req.originalUrl,
-      tableName: typeof req.params.tableName === "string" ? req.params.tableName : null,
+      method,
+      path: originalUrl,
+      tableName,
       action: null,
       statusCode: res.statusCode,
-      ip: req.ip ?? null,
-      userAgent: req.header("user-agent") ?? null,
+      ip,
+      userAgent,
       durationMs: duration,
     }).catch(() => undefined);
   });

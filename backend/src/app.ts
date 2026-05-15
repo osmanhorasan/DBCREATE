@@ -22,6 +22,8 @@ import {
   projectFromUserTemplateRouter,
 } from "./modules/userTemplates/userTemplates.routes";
 import { apiRuntimeRouter } from "./modules/apiRuntime/apiRuntime.routes";
+import { adminRuntimeRouter } from "./modules/adminRuntime/adminRuntime.routes";
+import { adminPublicRouter } from "./modules/adminRuntime/adminRuntime.public.routes";
 import { apiKeysRouter } from "./modules/apiKeys/apiKeys.routes";
 import { findActiveByRawKey, recordKeyUsage } from "./modules/apiKeys/apiKeys.service";
 import { getUserById } from "./modules/auth/auth.service";
@@ -61,7 +63,11 @@ export const createApp = async () => {
   app.use(express.json({ limit: "25mb" }));
 
   app.use(async (req, res, next) => {
-    if (req.path === "/health" || req.path.startsWith("/api/docs")) {
+    if (
+      req.path === "/health" ||
+      req.path.startsWith("/api/docs") ||
+      req.path.startsWith("/api/admin-public")
+    ) {
       return next();
     }
 
@@ -171,6 +177,7 @@ export const createApp = async () => {
   });
   app.use("/api/docs", docsRouter);
   app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  app.use("/api/admin-public", adminPublicRouter);
 
   app.use("/api/auth", authRouter);
   app.use("/api/api-keys", apiKeysRouter);
@@ -182,6 +189,11 @@ export const createApp = async () => {
   app.use("/api/projects/:projectId/backup", requireProjectAccess, backupExportRouter);
   app.use("/api/projects/:projectId/snapshots", requireProjectAccess, snapshotsRouter);
   app.use("/api/projects/:projectId/rest-api", requireProjectAccess, apiRuntimeRouter);
+  app.use(
+    "/api/projects/:projectId/admin-panel",
+    requireProjectAccess,
+    adminRuntimeRouter,
+  );
   app.use(
     "/api/projects/:projectId/tables/from-user-template",
     requireProjectAccess,

@@ -123,7 +123,41 @@ DBCreate projelerinden yönetilebilir REST API üretme/sunma sistemi. Studio yö
 
 ---
 
-## 8. Uzun vade
+## 8. Admin Panel Create (Yeni ana faz)
+
+DBCreate projelerinden yönetilebilir Admin Panel üretme/sunma sistemi. REST API Create modeliyle paralel: önce dinamik runtime, sonra code generator. Plan dokümanı: `docs/admin-panel-create.md`.
+
+### Faz 1: Backend admin config (öncelik)
+
+- [x] **Plan dokümanı**: `docs/admin-panel-create.md` — kapsam, mimari, DB tabloları, runtime akışı, faz 1-5 iş planı.
+- [x] **DB tabloları (009 migration)**: `admin_projects`, `admin_resources`, `admin_field_overrides` — proje silinince cascade temizlik, slug unique, table/column FK'leri.
+- [x] **Studio backend yönetim modülü** (`backend/src/modules/adminRuntime/`): config + resource + field override CRUD + bootstrap (idempotent, proje şemasından default resource üretimi) + public manifest endpoint (`/api/admin-public/:slug/manifest`).
+- [x] **SDK**: `client.adminPanel` namespace + `AdminPanelProject` / `AdminResource` / `AdminFieldOverride` / `AdminFieldOverrideInputType` tipleri.
+- [x] **Testler**: `backend/tests/admin-runtime-management.test.ts` 10/10 yeşil — config CRUD, bootstrap idempotent, resource CRUD, field override upsert/list/delete, kolon→kaynak doğrulaması, slug çakışması (409), kullanıcı izolasyonu, proje silinince cascade, public manifest enable/disable durumu.
+
+### Faz 2: admin-core paketi
+
+- [x] **Shared admin core** (`packages/admin-core/`): ESM build, runtime-bağımsız tipler + `buildResourceFields` (schema + override → form field), `inferInputType` (kolon tipi/isim heuristic'i + relation), `canPerform` (RBAC guard). 14/14 vitest yeşil.
+
+### Faz 3: admin-runtime uygulaması
+
+- [x] **`admin-runtime/` uygulaması**: Vite + React 19 + Tailwind v4 + TanStack Query, default port 3200. Rotalar: `/a/:slug/login`, `/a/:slug` (dashboard), `/a/:slug/resources/:tableName` (list + pagination + delete), `/a/:slug/resources/:tableName/new` (create form), `/a/:slug/resources/:tableName/:rowId` (edit form). FieldInput tüm input tiplerini destekler (text/textarea/number/boolean/date/datetime/email/url/password/json/select/relation). Relation seçici hedef tablodan ilk 200 satırı çekip etiket kolonu otomatik bulur. JWT localStorage'da slug-scope'lu saklanır. Build: 291KB JS / 90KB gzip.
+
+### Faz 4: Studio yönetim paneli
+
+- [x] **Frontend**: `/projects/:projectId/admin-panel` rotası + `ProjectDetailPage` sol nav linki (`LayoutDashboard` ikonu). `AdminPanelPage.tsx` — durum kartı (Switch + title/slug/description), önizleme URL'ı (3200 portuna deduce), "Tablolardan üret" butonu, resource satırları (visible toggle + label/icon/sortOrder edit + delete), genişletilebilir field override editörü (kolon başına label/inputType/helpText/visibleInList/Form/required tri-state). Toast'lar + invalidasyon tam entegre.
+- [x] **i18n TR/EN**: 35+ yeni anahtar (`adminPanel.*`, `common.back`, `common.reset`).
+
+### Faz 5: Code generator
+
+- [x] **Generator modülü** (`backend/src/modules/adminCodegen/adminCodegen.service.ts`): React + Vite + Tailwind v4 + TanStack Query + React Router scaffold. Üretilen 27 dosya: `package.json`, 3x tsconfig, `vite.config.ts`, `index.html`, `.env.example`, `.gitignore`, `README.md`, `src/main.tsx`, `src/index.css`, `src/App.tsx`, `src/lib/{config,auth,types,studioClient,runtimeClient,mappers}.ts`, `src/components/{Shell,RequireAuth,FieldInput}.tsx`, `src/pages/{Login,Dashboard,ResourceList,ResourceCreate,ResourceEdit}Page.tsx`. `config.ts`'e proje slug'ı default fixed slug olarak gömülür; tüm input tipleri + relation seçici + slug-scope'lu JWT auth standalone projede çalışır.
+- [x] **ZIP indirme**: `GET /api/projects/:projectId/admin-panel/codegen?stack=react-vite&format=json|zip` (JSZip + DEFLATE level 6, root klasör `{slug}-admin-react-vite/`). SDK `client.adminPanel.codegen.result/zipUrl/downloadZip` + `AdminPanelCodegenResult/Stack/File` tipleri.
+- [x] **Frontend kod üretici kartı**: `AdminPanelPage`'te `AdminCodegenCard` — stack seçici, önizleme yenile, dosya listesi (boyut bilgisi ile), ZIP indir, toast geri bildirim, 15+ yeni i18n anahtarı (`adminPanel.codegen.*`).
+- [x] **Kalite kapısı**: `backend/scripts/admin-codegen-quality-gate.ts` + `backend/package.json`'da `codegen:quality-gate:admin` script'i. `backend/tests/admin-codegen.test.ts` 6/6 yeşil — dosya yapısı (27 dosya), `package.json` bağımlılıkları, `config.ts`'e gömülü slug, auth/runtime client içerikleri, ZIP imzası (PK header) + içerik doğrulaması, bilinmeyen stack reddi.
+
+---
+
+## 9. Uzun vade
 
 - [ ] **Masaüstü paketi** (Tauri tercih) — tek tıkla kurulan offline app.
 - [ ] **Multi-user collaboration**: aynı projede birden fazla kullanıcı + rol (RBAC).

@@ -8,6 +8,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "smoke:ps": "powershell -ExecutionPolicy Bypass -File ./scripts/smoke-test.ps1",
+    "codegen:quality-gate": "ts-node-dev --transpile-only --no-notify ./scripts/codegen-quality-gate.ts",
+    "codegen:quality-gate:admin": "ts-node-dev --transpile-only --no-notify ./scripts/admin-codegen-quality-gate.ts",
     "test": "vitest run"
   },
   "keywords": [],

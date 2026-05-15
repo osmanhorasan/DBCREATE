@@ -76,9 +76,12 @@ export const buildDataRouter = () => {
 
       const fieldMask =
         parsed.fields ?? perm.fieldMask ?? null;
+      // System fields (id/createdAt/updatedAt) must override any user-defined
+      // columns with the same name — keep them last in the spread order so the
+      // canonical rows_meta.id is what clients use for navigation.
       const data = page.map((row) => ({
-        id: row.id,
         ...applyFieldMask(row.data, fieldMask),
+        id: row.id,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       }));
@@ -118,8 +121,8 @@ export const buildDataRouter = () => {
       const parsed = parseStored(row);
       return res.json(
         ok({
-          id: parsed.id,
           ...applyFieldMask(parsed.data, perm.fieldMask),
+          id: parsed.id,
           createdAt: parsed.createdAt,
           updatedAt: parsed.updatedAt,
         }),
@@ -157,8 +160,8 @@ export const buildDataRouter = () => {
       );
       return res.status(201).json(
         ok({
-          id,
           ...applyFieldMask(validation.data, perm.fieldMask),
+          id,
           createdAt: now,
           updatedAt: now,
         }),
@@ -201,8 +204,8 @@ export const buildDataRouter = () => {
       );
       return res.json(
         ok({
-          id: current.id,
           ...applyFieldMask(merged, perm.fieldMask),
+          id: current.id,
           createdAt: current.created_at,
           updatedAt: now,
         }),
