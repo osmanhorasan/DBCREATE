@@ -56,14 +56,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     staleTime: 30_000,
   });
 
-  useEffect(() => {
-    if (open) {
-      setQuery("");
-      setActive(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-  }, [open]);
-
   const items = useMemo<CommandItem[]>(() => {
     const navigateGroup = tt("palette.group.navigate");
     const actionGroup = tt("palette.group.actions");
@@ -190,9 +182,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     });
   }, [items, query]);
 
-  useEffect(() => {
-    if (active >= filtered.length) setActive(Math.max(0, filtered.length - 1));
-  }, [filtered.length, active]);
+  const effectiveActive = Math.min(active, Math.max(0, filtered.length - 1));
 
   useEffect(() => {
     if (!open) return;
@@ -210,7 +200,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         setActive((a) => Math.max(0, a - 1));
       } else if (e.key === "Enter") {
         e.preventDefault();
-        const item = filtered[active];
+        const item = filtered[effectiveActive];
         if (item) {
           item.action();
           onClose();
@@ -223,13 +213,13 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, filtered, active, onClose]);
+  }, [open, filtered, active, effectiveActive, onClose]);
 
   useEffect(() => {
     if (!listRef.current) return;
-    const node = listRef.current.querySelector<HTMLElement>(`[data-idx="${active}"]`);
+    const node = listRef.current.querySelector<HTMLElement>(`[data-idx="${effectiveActive}"]`);
     node?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [active, effectiveActive]);
 
   if (!open) return null;
 
@@ -278,7 +268,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               </div>
               {groupItems.map(({ item, idx }) => {
                 const Icon = item.icon;
-                const isActive = idx === active;
+                const isActive = idx === effectiveActive;
                 return (
                   <button
                     key={item.id}

@@ -2,7 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import { ZodError } from "zod";
-import { resolveProject, authenticate } from "./middleware";
+import { resolveProject, authenticate, versionMiddleware } from "./middleware";
 import { buildAuthRouter, buildMeRouter } from "./routes/auth.routes";
 import { buildDataRouter } from "./routes/data.routes";
 import { writeAudit } from "./audit";
@@ -10,6 +10,8 @@ import { fail } from "./response";
 import { getRuntimeSchemaBySlug } from "./schema-resolver";
 import { buildRuntimeOpenApi } from "@dbcreate/runtime-core";
 import { httpLogger, logger } from "./logger";
+import { ApiError, ErrorCode } from "./errors";
+import { metricsMiddleware, getMetrics } from "./metrics";
 
 const auditWrapper = (req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
@@ -51,6 +53,8 @@ export const createRuntimeApp = () => {
   const app = express();
   app.use(cors({ origin: true, exposedHeaders: ["Content-Disposition", "x-request-id"] }));
   app.use(httpLogger);
+  app.use(versionMiddleware);
+  app.use(metricsMiddleware);
   app.use(
     rateLimit({
       windowMs: 60 * 1000,
@@ -62,6 +66,15 @@ export const createRuntimeApp = () => {
   app.use(express.json({ limit: "5mb" }));
 
   app.get("/health", (_req, res) => res.json({ ok: true, runtime: "ok" }));
+  app.get("/metrics", async (_req, res) => {
+    try {
+      const metrics = await getMetrics();
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.status(200).send(metrics);
+    } catch {
+      res.status(500).send("Metrics error");
+    }
+  });
   app.get("/", (_req, res) => {
     res.json({
       ok: true,
@@ -82,7 +95,7 @@ export const createRuntimeApp = () => {
     try {
       const slug = req.params.projectSlug;
       const project = await getRuntimeSchemaBySlug(slug);
-      if (!project) return res.status(404).json(fail("Proje bulunamadi."));
+      if (!project) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
       const doc = buildRuntimeOpenApi(project, { serverUrl: `/p/${slug}` });
       if (req.query.download === "true") {
         res.setHeader(
@@ -112,12 +125,15 @@ export const createRuntimeApp = () => {
   );
 
   app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (error instanceof ApiError) {
+      return res.status(error.statusCode).json(fail(error.message, error.code));
+    }
     if (error instanceof ZodError) {
-      return res.status(400).json(fail("Validation hatasi.", error.issues));
+      return res.status(400).json(fail("Validation hatasi.", ErrorCode.VALIDATION, error.issues));
     }
     const message = error instanceof Error ? error.message : "Beklenmeyen hata.";
     logger.error({ err: error, reqId: req.id, path: req.path }, "unhandled-error");
-    return res.status(500).json(fail(message));
+    return res.status(500).json(fail(message, ErrorCode.INTERNAL));
   });
 
   return app;

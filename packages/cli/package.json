@@ -1,0 +1,28 @@
+{
+  "name": "@dbcreate/cli",
+  "version": "0.1.0",
+  "description": "DBCreate CLI - manage your no-code DB projects from the terminal",
+  "type": "module",
+  "bin": {
+    "dbcreate": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rimraf dist"
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@dbcreate/client": "file:../sdk",
+    "commander": "^12.0.0",
+    "dbcreate": "file:../.."
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2"
+  }
+}

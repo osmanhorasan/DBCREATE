@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useMutation,
@@ -358,18 +358,13 @@ function ClientsCard(props: {
   const api = useApi();
   const qc = useQueryClient();
   const [name, setName] = useState("");
-  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [newToken, setNewToken] = useState<string | null>(null);
+  const [rolesOverride, setRolesOverride] = useState<string[] | null>(null);
   const defaultRoleIds = useMemo(
     () => props.roles.filter((role) => role.isDefault).map((role) => role.id),
     [props.roles],
   );
-
-  useEffect(() => {
-    if (selectedRoles.length === 0 && defaultRoleIds.length > 0) {
-      setSelectedRoles(defaultRoleIds);
-    }
-  }, [defaultRoleIds, selectedRoles.length]);
+  const selectedRoles = rolesOverride ?? defaultRoleIds;
 
   const createMut = useMutation({
     mutationFn: () =>
@@ -379,7 +374,7 @@ function ClientsCard(props: {
       }),
     onSuccess: (data) => {
       setName("");
-      setSelectedRoles([]);
+      setRolesOverride(null);
       setNewToken(data.token);
       qc.invalidateQueries({ queryKey: ["restApi", props.projectId, "clients"] });
       toast.success(t("restApi.clients.created"));
@@ -419,7 +414,7 @@ function ClientsCard(props: {
             <RoleMultiSelect
               roles={props.roles}
               value={selectedRoles}
-              onChange={setSelectedRoles}
+              onChange={setRolesOverride}
             />
           </div>
           <Button
@@ -535,17 +530,12 @@ function UsersCard(props: {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [rolesOverride, setRolesOverride] = useState<string[] | null>(null);
   const defaultRoleIds = useMemo(
     () => props.roles.filter((role) => role.isDefault).map((role) => role.id),
     [props.roles],
   );
-
-  useEffect(() => {
-    if (selectedRoles.length === 0 && defaultRoleIds.length > 0) {
-      setSelectedRoles(defaultRoleIds);
-    }
-  }, [defaultRoleIds, selectedRoles.length]);
+  const selectedRoles = rolesOverride ?? defaultRoleIds;
 
   const createMut = useMutation({
     mutationFn: () =>
@@ -557,7 +547,7 @@ function UsersCard(props: {
     onSuccess: () => {
       setEmail("");
       setPassword("");
-      setSelectedRoles([]);
+      setRolesOverride(null);
       qc.invalidateQueries({ queryKey: ["restApi", props.projectId, "users"] });
     },
   });
@@ -606,7 +596,7 @@ function UsersCard(props: {
             <RoleMultiSelect
               roles={props.roles}
               value={selectedRoles}
-              onChange={setSelectedRoles}
+              onChange={setRolesOverride}
             />
           </div>
           <Button

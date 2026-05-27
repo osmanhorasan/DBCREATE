@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "@/lib/api";
@@ -35,12 +35,13 @@ export function OnboardingWizard({ open, onClose }: OnboardingWizardProps) {
     staleTime: 60_000,
   });
 
-  useEffect(() => {
-    if (!open) {
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
       setChoice(null);
       setName("");
+      onClose();
     }
-  }, [open]);
+  };
 
   const createBlank = useMutation({
     mutationFn: (n: string) => api.projects.create({ name: n }),
@@ -82,9 +83,7 @@ export function OnboardingWizard({ open, onClose }: OnboardingWizardProps) {
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+      onOpenChange={handleOpenChange}
       title={
         choice ? tx("onboarding.titleName") : tx("onboarding.titleSelect")
       }

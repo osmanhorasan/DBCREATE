@@ -1,5 +1,5 @@
 export type ApiOk<T> = { ok: true; data: T; meta?: Record<string, unknown> };
-export type ApiFail = { ok: false; error: string; details?: unknown };
+export type ApiFail = { ok: false; error: string; code?: string; details?: unknown };
 export type ApiResponse<T> = ApiOk<T> | ApiFail;
 
 export type Project = {
@@ -67,10 +67,11 @@ export type Row = {
 };
 
 export type ListMeta = {
-  total: number;
+  total: number | null;
   limit: number;
   offset: number;
   hasNext: boolean;
+  nextCursor?: string | null;
 };
 
 export type AuthUser = { id: string; email: string };
@@ -88,6 +89,32 @@ export type ApiKeySummary = {
 
 export type ApiKeyCreateResponse = ApiKeySummary & {
   rawKey: string;
+};
+
+export type ProjectRole = "admin" | "editor" | "viewer";
+
+export type ProjectMember = {
+  id: string;
+  projectId: string;
+  userId: string;
+  role: ProjectRole;
+  invitedBy: string | null;
+  createdAt: string;
+};
+
+export type PluginHook = "beforeInsert" | "afterInsert" | "beforeUpdate" | "afterUpdate" | "beforeDelete" | "afterDelete" | "validate" | "afterRead";
+
+export type Plugin = {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  code: string;
+  active: boolean;
+  hook: PluginHook;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type FilterOp =
@@ -115,6 +142,7 @@ export type SortSpec = Array<{ field: string; dir: "asc" | "desc" }>;
 export type SearchRequest = {
   limit?: number;
   offset?: number;
+  cursor?: string;
   sort?: SortSpec;
   filter?: FilterGroup;
 };
@@ -468,4 +496,91 @@ export type AdminFieldOverride = {
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ExternalConnection = {
+  id: string;
+  projectId: string;
+  name: string;
+  dbType: string;
+  host: string | null;
+  port: number | null;
+  database: string;
+  username: string | null;
+  sslEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type IntrospectedColumn = {
+  name: string;
+  type: string;
+  nullable: boolean;
+  isPrimary: boolean;
+  isUnique: boolean;
+  defaultValue: string | null;
+};
+
+export type IntrospectedTable = {
+  name: string;
+  columns: IntrospectedColumn[];
+};
+
+export type ImportResult = {
+  ok: boolean;
+  tablesImported: number;
+  rowsImported: number;
+  errors: string[];
+};
+
+export type View = {
+  id: string;
+  projectId: string;
+  name: string;
+  tableId: string | null;
+  filter: unknown | null;
+  sort: unknown | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ValidationRuleType = "regex" | "min" | "max" | "enum" | "email" | "url";
+
+export type ValidationRule = {
+  id: string;
+  projectId: string;
+  tableId: string;
+  columnId: string;
+  ruleType: string;
+  ruleValue: string;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WebhookEvent = "create" | "update" | "delete";
+
+export type Webhook = {
+  id: string;
+  projectId: string;
+  tableId: string | null;
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  secret: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WebhookLog = {
+  id: string;
+  webhook_id: string;
+  event: string;
+  url: string;
+  status_code: number | null;
+  request_body: string | null;
+  response_body: string | null;
+  error: string | null;
+  created_at: string;
 };

@@ -8,6 +8,7 @@ export type AuditLogRow = {
   resource: string;
   resource_id: string | null;
   metadata_json: string | null;
+  changes_json: string | null;
   ip: string | null;
   created_at: string;
 };
@@ -43,8 +44,8 @@ export const auditRepo = {
     const db = await getDb();
     await db.run(
       `INSERT INTO audit_logs
-        (id, user_id, project_id, action, resource, resource_id, metadata_json, ip, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, project_id, action, resource, resource_id, metadata_json, changes_json, ip, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       row.id,
       row.user_id,
       row.project_id,
@@ -52,6 +53,7 @@ export const auditRepo = {
       row.resource,
       row.resource_id,
       row.metadata_json,
+      row.changes_json,
       row.ip,
       row.created_at,
     );

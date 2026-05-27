@@ -80,17 +80,13 @@ export function ProjectsPage() {
   const t = useT();
   const formatDate = useFormatDate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const createOpen = searchParams.get("new") === "1";
+  const setCreateOpen = (open: boolean) => {
+    const next = new URLSearchParams(searchParams);
+    if (!open) next.delete("new");
+    setSearchParams(next, { replace: true });
+  };
 
-  useEffect(() => {
-    if (searchParams.get("new") === "1") {
-      setCreateOpen(true);
-      const next = new URLSearchParams(searchParams);
-      next.delete("new");
-      setSearchParams(next, { replace: true });
-    }
-  }, [searchParams, setSearchParams]);
   const [name, setName] = useState("");
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [editName, setEditName] = useState("");
@@ -119,11 +115,6 @@ export function ProjectsPage() {
     }
   }, [sortKey]);
 
-  useEffect(() => {
-    if (typeof localStorage === "undefined") return;
-    setGuideDismissed(localStorage.getItem(guideDismissKey) === "1");
-  }, [guideDismissKey]);
-
   const projectsQ = useQuery({
     queryKey: ["projects"],
     queryFn: () => api.projects.list(),
@@ -139,16 +130,17 @@ export function ProjectsPage() {
   }, [projectsQ.data, searchQuery, sortKey]);
 
   const onboardingKey = `dbcreate.onboarded.${user?.id ?? "anon"}`;
-  useEffect(() => {
-    if (!projectsQ.data) return;
-    if (projectsQ.data.length > 0) return;
-    if (typeof localStorage === "undefined") return;
-    if (localStorage.getItem(onboardingKey) === "1") return;
-    setOnboardingOpen(true);
-  }, [projectsQ.data, onboardingKey]);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem(onboardingKey) === "1";
+  });
+  const [manualWizardOpen, setManualWizardOpen] = useState(false);
+  const onboardingOpen = manualWizardOpen
+    || (!onboardingDismissed && projectsQ.data !== undefined && projectsQ.data.length === 0);
 
   const closeOnboarding = () => {
-    setOnboardingOpen(false);
+    setManualWizardOpen(false);
+    setOnboardingDismissed(true);
     try {
       localStorage.setItem(onboardingKey, "1");
     } catch {
@@ -232,7 +224,7 @@ export function ProjectsPage() {
         <div className="flex gap-2">
           <Button
             variant="ghost"
-            onClick={() => setOnboardingOpen(true)}
+            onClick={() => setManualWizardOpen(true)}
             title={t("projects.actions.wizard")}
           >
             <Sparkles className="h-4 w-4" />
@@ -272,7 +264,7 @@ export function ProjectsPage() {
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
-              <Button variant="outline" size="sm" onClick={() => setOnboardingOpen(true)}>
+              <Button variant="outline" size="sm" onClick={() => setManualWizardOpen(true)}>
                 <Sparkles className="h-3.5 w-3.5" />
                 {t("onboarding.guide.openWizard")}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -340,7 +332,7 @@ export function ProjectsPage() {
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
-            <Button onClick={() => setOnboardingOpen(true)}>
+            <Button onClick={() => setManualWizardOpen(true)}>
               <Sparkles className="h-4 w-4" />
               {t("projects.empty.openWizard")}
             </Button>

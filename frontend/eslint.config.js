@@ -19,13 +19,11 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
-      // React 19 + Compiler kurallari yeni ve cok sayida false-positive uretiyor;
-      // dogru yontem ileride refactor yapmak, simdilik warn olarak gorunuyor.
-      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/set-state-in-effect': 'error',
+      // TanStack React Table / Virtualizer returns unstable refs — cannot be fixed.
       'react-hooks/incompatible-library': 'warn',
-      'react-hooks/preserve-manual-memoization': 'warn',
-      // 'cause' alanini her zorlamak ileride yapilacak hata zincirleme iyilestirmesi.
-      'preserve-caught-error': 'warn',
+      'react-hooks/preserve-manual-memoization': 'error',
+      'preserve-caught-error': 'error',
     },
   },
 ])

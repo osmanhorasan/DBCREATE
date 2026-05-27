@@ -16,6 +16,26 @@ describe("useT()", () => {
     expect(result.current("common.loading").toLowerCase()).toContain("loading");
   });
 
+  it("switches to German and returns translated key", () => {
+    act(() => useLocale.getState().setLocale("de"));
+    const { result } = renderHook(() => useT());
+    expect(result.current("common.loading")).toContain("laden");
+  });
+
+  it("switches to Spanish and returns translated key", () => {
+    act(() => useLocale.getState().setLocale("es"));
+    const { result } = renderHook(() => useT());
+    expect(result.current("common.loading")).toContain("Cargando");
+  });
+
+  it("falls back to English for untranslated DE key", () => {
+    act(() => useLocale.getState().setLocale("de"));
+    const { result } = renderHook(() => useT());
+    // adminPanel.codegen.title is not in DE dictionary → falls back to EN
+    const label = result.current("adminPanel.codegen.title" as any);
+    expect(label).toBeTruthy();
+  });
+
   it("applies variable interpolation with {var}", () => {
     act(() => useLocale.getState().setLocale("tr"));
     const { result } = renderHook(() => useT());

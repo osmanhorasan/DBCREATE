@@ -18,7 +18,11 @@ import type {
   FilterGroup,
   Index,
   ListMeta,
+  Plugin,
+  PluginHook,
   Project,
+  ProjectMember,
+  ProjectRole,
   Relation,
   RestApiAction,
   RestApiAuditEntry,
@@ -40,15 +44,26 @@ import type {
   TemplateInfo,
   UserTemplate,
   UserTemplateSchema,
-} from "./types";
+  Webhook,
+  WebhookEvent,
+  WebhookLog,
+  ValidationRule,
+  ValidationRuleType,
+  View,
+  ExternalConnection,
+  IntrospectedTable,
+  ImportResult,
+} from "./types.js";
 
 export class ApiClientError extends Error {
   status: number;
+  code?: string;
   details?: unknown;
-  constructor(message: string, status: number, details?: unknown) {
+  constructor(message: string, status: number, code?: string, details?: unknown) {
     super(message);
     this.name = "ApiClientError";
     this.status = status;
+    this.code = code;
     this.details = details;
   }
 }
@@ -57,6 +72,7 @@ export type ClientOptions = {
   baseUrl: string;
   apiKey: string;
   token?: string;
+  apiVersion?: string;
   fetchImpl?: typeof fetch;
 };
 
@@ -83,12 +99,14 @@ export class Client {
   private baseUrl: string;
   private apiKey: string;
   private token: string | null;
+  private apiVersion: string | null;
   private fetchImpl: typeof fetch;
 
   constructor(opts: ClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/$/, "");
     this.apiKey = opts.apiKey;
     this.token = opts.token ?? null;
+    this.apiVersion = opts.apiVersion ?? null;
     const baseFetch = opts.fetchImpl ?? fetch;
     this.fetchImpl = baseFetch.bind(globalThis);
   }
@@ -99,6 +117,10 @@ export class Client {
 
   getToken(): string | null {
     return this.token;
+  }
+
+  setApiVersion(version: string | null) {
+    this.apiVersion = version;
   }
 
   buildUrl(path: string, query?: RequestOptions["query"]): string {
@@ -112,6 +134,9 @@ export class Client {
     };
     if (this.token) {
       headers["authorization"] = `Bearer ${this.token}`;
+    }
+    if (this.apiVersion) {
+      headers["X-API-Version"] = this.apiVersion;
     }
     return headers;
   }
@@ -146,8 +171,9 @@ export class Client {
 
     if (!response.ok || (json && "ok" in json && json.ok === false)) {
       const message = json && "error" in json ? json.error : response.statusText;
+      const code = json && "code" in json ? (json as Record<string, unknown>).code as string : undefined;
       const details = json && "details" in json ? json.details : undefined;
-      throw new ApiClientError(message ?? "Request failed", response.status, details);
+      throw new ApiClientError(message ?? "Request failed", response.status, code, details);
     }
 
     if (opts.raw) return json as unknown as T;
@@ -172,6 +198,8 @@ export class Client {
     me: () => this.request<{ user: AuthUser }>("/api/auth/me"),
     changePassword: (input: { currentPassword: string; newPassword: string }) =>
       this.request<AuthSession>("/api/auth/me/password", { method: "PATCH", body: input }),
+    oauthProviders: () => this.request<{ providers: string[] }>("/api/oauth"),
+    oauthUrl: (provider: string) => `/api/oauth/${provider}`,
   };
 
   // ---------- PROJECTS ----------
@@ -250,6 +278,101 @@ export class Client {
       }),
   };
 
+  // ---------- VALIDATIONS ----------
+  validations = {
+    list: (projectId: string, tableId: string, columnId: string) =>
+      this.request<ValidationRule[]>(
+        `/api/projects/${projectId}/tables/${tableId}/columns/${columnId}/validations`,
+      ),
+    get: (projectId: string, tableId: string, columnId: string, validationId: string) =>
+      this.request<ValidationRule>(
+        `/api/projects/${projectId}/tables/${tableId}/columns/${columnId}/validations/${validationId}`,
+      ),
+    create: (
+      projectId: string,
+      tableId: string,
+      columnId: string,
+      input: { ruleType: ValidationRuleType | string; ruleValue: string; errorMessage?: string },
+    ) =>
+      this.request<ValidationRule>(
+        `/api/projects/${projectId}/tables/${tableId}/columns/${columnId}/validations`,
+        { method: "POST", body: input },
+      ),
+    update: (
+      projectId: string,
+      tableId: string,
+      columnId: string,
+      validationId: string,
+      input: { ruleType?: string; ruleValue?: string; errorMessage?: string },
+    ) =>
+      this.request<ValidationRule>(
+        `/api/projects/${projectId}/tables/${tableId}/columns/${columnId}/validations/${validationId}`,
+        { method: "PATCH", body: input },
+      ),
+    delete: (projectId: string, tableId: string, columnId: string, validationId: string) =>
+      this.request<void>(
+        `/api/projects/${projectId}/tables/${tableId}/columns/${columnId}/validations/${validationId}`,
+        { method: "DELETE" },
+      ),
+  };
+
+  // ---------- VIEWS ----------
+  views = {
+    list: (projectId: string) => this.request<View[]>(`/api/projects/${projectId}/views`),
+    get: (projectId: string, viewId: string) =>
+      this.request<View>(`/api/projects/${projectId}/views/${viewId}`),
+    create: (projectId: string, input: { name: string; tableId?: string | null; filter?: unknown; sort?: unknown }) =>
+      this.request<View>(`/api/projects/${projectId}/views`, { method: "POST", body: input }),
+    update: (projectId: string, viewId: string, input: { name?: string; tableId?: string | null; filter?: unknown; sort?: unknown }) =>
+      this.request<View>(`/api/projects/${projectId}/views/${viewId}`, { method: "PATCH", body: input }),
+    delete: (projectId: string, viewId: string) =>
+      this.request<void>(`/api/projects/${projectId}/views/${viewId}`, { method: "DELETE" }),
+    rows: (projectId: string, viewId: string, opts?: { limit?: number; offset?: number }) =>
+      this.request<{ data: Record<string, unknown>[]; meta: { total: number } }>(
+        `/api/projects/${projectId}/views/${viewId}/rows`,
+        { query: opts as Record<string, string | number | boolean | undefined> },
+      ),
+  };
+
+  // ---------- EXTERNAL CONNECTIONS ----------
+  external = {
+    list: (projectId: string) => this.request<ExternalConnection[]>(`/api/projects/${projectId}/external`),
+    get: (projectId: string, connectionId: string) =>
+      this.request<ExternalConnection>(`/api/projects/${projectId}/external/${connectionId}`),
+    create: (projectId: string, input: {
+      name: string;
+      dbType: string;
+      host?: string;
+      port?: number;
+      database: string;
+      username?: string;
+      password?: string;
+      sslEnabled?: boolean;
+    }) =>
+      this.request<ExternalConnection>(`/api/projects/${projectId}/external`, { method: "POST", body: input }),
+    update: (projectId: string, connectionId: string, input: {
+      name?: string;
+      host?: string | null;
+      port?: number | null;
+      database?: string;
+      username?: string | null;
+      password?: string | null;
+      sslEnabled?: boolean;
+    }) =>
+      this.request<ExternalConnection>(`/api/projects/${projectId}/external/${connectionId}`, { method: "PATCH", body: input }),
+    delete: (projectId: string, connectionId: string) =>
+      this.request<void>(`/api/projects/${projectId}/external/${connectionId}`, { method: "DELETE" }),
+    test: (projectId: string, connectionId: string) =>
+      this.request<{ connected: boolean }>(`/api/projects/${projectId}/external/${connectionId}/test`, { method: "POST" }),
+    introspect: (projectId: string, connectionId: string) =>
+      this.request<IntrospectedTable[]>(`/api/projects/${projectId}/external/${connectionId}/introspect`, { method: "POST" }),
+    importTables: (projectId: string, connectionId: string, tableNames?: string[]) =>
+      this.request<ImportResult>(`/api/projects/${projectId}/external/${connectionId}/import`, {
+        method: "POST",
+        body: { tableNames },
+      }),
+  };
+
   // ---------- INDEXES ----------
   indexes = {
     list: (projectId: string, tableId: string) =>
@@ -302,6 +425,7 @@ export class Client {
       query: {
         limit?: number;
         offset?: number;
+        cursor?: string;
         sortBy?: string;
         sortDir?: "asc" | "desc";
         filterField?: string;
@@ -319,18 +443,19 @@ export class Client {
       query: {
         limit?: number;
         offset?: number;
+        cursor?: string;
         sortBy?: string;
         sortDir?: "asc" | "desc";
         filterField?: string;
         filterOp?: string;
         filterValue?: string;
       } = {},
-    ): Promise<{ data: Row[]; meta: ListMeta & Record<string, unknown> }> => {
+    ): Promise<{ data: Row[]; meta: ListMeta }> => {
       const json = await this.request<{ data: Row[]; meta: ListMeta }>(
         `/api/projects/${projectId}/tables/${tableId}/rows`,
         { query, raw: true },
       );
-      return json as unknown as { data: Row[]; meta: ListMeta & Record<string, unknown> };
+      return json;
     },
     get: (projectId: string, tableId: string, rowId: string) =>
       this.request<Row>(`/api/projects/${projectId}/tables/${tableId}/rows/${rowId}`),
@@ -851,6 +976,103 @@ export class Client {
       }),
     revoke: (keyId: string) =>
       this.request<void>(`/api/api-keys/${keyId}`, { method: "DELETE" }),
+  };
+
+  // ---------- PROJECT MEMBERS ----------
+  members = {
+    list: (projectId: string) =>
+      this.request<ProjectMember[]>(`/api/projects/${projectId}/members`),
+    get: (projectId: string, memberId: string) =>
+      this.request<ProjectMember>(`/api/projects/${projectId}/members/${memberId}`),
+    add: (projectId: string, input: { email: string; role: ProjectRole }) =>
+      this.request<ProjectMember>(`/api/projects/${projectId}/members`, {
+        method: "POST",
+        body: input,
+      }),
+    updateRole: (projectId: string, memberId: string, role: ProjectRole) =>
+      this.request<ProjectMember>(`/api/projects/${projectId}/members/${memberId}`, {
+        method: "PATCH",
+        body: { role },
+      }),
+    remove: (projectId: string, memberId: string) =>
+      this.request<void>(`/api/projects/${projectId}/members/${memberId}`, {
+        method: "DELETE",
+      }),
+  };
+
+  // ---------- PLUGINS ----------
+  plugins = {
+    list: (projectId: string) =>
+      this.request<Plugin[]>(`/api/projects/${projectId}/plugins`),
+    get: (projectId: string, pluginId: string) =>
+      this.request<Plugin>(`/api/projects/${projectId}/plugins/${pluginId}`),
+    create: (projectId: string, input: {
+      name: string;
+      description?: string;
+      code: string;
+      hook: PluginHook;
+      active?: boolean;
+      order?: number;
+    }) =>
+      this.request<Plugin>(`/api/projects/${projectId}/plugins`, {
+        method: "POST",
+        body: input,
+      }),
+    update: (projectId: string, pluginId: string, input: {
+      name?: string;
+      description?: string;
+      code?: string;
+      hook?: PluginHook;
+      active?: boolean;
+      order?: number;
+    }) =>
+      this.request<Plugin>(`/api/projects/${projectId}/plugins/${pluginId}`, {
+        method: "PATCH",
+        body: input,
+      }),
+    delete: (projectId: string, pluginId: string) =>
+      this.request<void>(`/api/projects/${projectId}/plugins/${pluginId}`, {
+        method: "DELETE",
+      }),
+  };
+
+  // ---------- WEBHOOKS ----------
+  webhooks = {
+    list: (projectId: string) => this.request<Webhook[]>(`/api/projects/${projectId}/webhooks`),
+    get: (projectId: string, webhookId: string) =>
+      this.request<Webhook>(`/api/projects/${projectId}/webhooks/${webhookId}`),
+    create: (projectId: string, input: {
+      name: string;
+      url: string;
+      events: WebhookEvent[];
+      tableId?: string | null;
+      secret?: string;
+      active?: boolean;
+    }) =>
+      this.request<Webhook>(`/api/projects/${projectId}/webhooks`, {
+        method: "POST",
+        body: input,
+      }),
+    update: (projectId: string, webhookId: string, input: {
+      name?: string;
+      url?: string;
+      events?: WebhookEvent[];
+      secret?: string | null;
+      active?: boolean;
+    }) =>
+      this.request<Webhook>(`/api/projects/${projectId}/webhooks/${webhookId}`, {
+        method: "PATCH",
+        body: input,
+      }),
+    delete: (projectId: string, webhookId: string) =>
+      this.request<void>(`/api/projects/${projectId}/webhooks/${webhookId}`, {
+        method: "DELETE",
+      }),
+    logs: (projectId: string, webhookId: string, opts?: { limit?: number; offset?: number }) =>
+      this.request<{ logs: WebhookLog[]; total: number }>(
+        `/api/projects/${projectId}/webhooks/${webhookId}/logs`,
+        { query: opts as Record<string, string | number | boolean | undefined> },
+      ),
   };
 
   // ---------- DOCS ----------

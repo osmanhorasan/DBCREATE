@@ -5,6 +5,8 @@ import type { Locale } from "@/i18n/messages";
 const BCP47: Record<Locale, string> = {
   tr: "tr-TR",
   en: "en-US",
+  de: "de-DE",
+  es: "es-ES",
 };
 
 function tagFor(locale: Locale): string {

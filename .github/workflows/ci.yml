@@ -87,3 +87,11 @@ jobs:
 
       - name: Test frontend
         run: npm --prefix frontend test
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run e2e tests
+        run: npm run test:e2e
+        env:
+          CI: true

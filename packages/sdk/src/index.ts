@@ -1,3 +1,3 @@
-export * from "./types";
-export { Client, ApiClientError } from "./client";
-export type { ClientOptions } from "./client";
+export * from "./types.js";
+export { Client, ApiClientError } from "./client.js";
+export type { ClientOptions } from "./client.js";

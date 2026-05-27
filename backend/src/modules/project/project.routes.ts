@@ -10,6 +10,8 @@ import {
 import { createProjectSchema, updateProjectSchema } from "./project.schema";
 import { getUserScope } from "../auth/auth.middleware";
 import { fail, ok } from "../../shared/response";
+import { ErrorCode } from "../../shared/errorCodes";
+import { requireProjectAccess, requireProjectRole } from "./project.middleware";
 
 const paramsSchema = z.object({
   projectId: z.string().uuid(),
@@ -34,7 +36,7 @@ projectRouter.get("/:projectId", async (req, res, next) => {
     const project = await getProjectById(projectId, scope);
 
     if (!project) {
-      return res.status(404).json(fail("Proje bulunamadi."));
+      return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     }
 
     return res.json(ok(project));
@@ -54,7 +56,7 @@ projectRouter.post("/", async (req, res, next) => {
   }
 });
 
-projectRouter.patch("/:projectId", async (req, res, next) => {
+projectRouter.patch("/:projectId", requireProjectAccess, requireProjectRole("admin"), async (req, res, next) => {
   try {
     const { projectId } = paramsSchema.parse(req.params);
     const body = updateProjectSchema.parse(req.body);
@@ -62,7 +64,7 @@ projectRouter.patch("/:projectId", async (req, res, next) => {
     const updated = await updateProjectName(projectId, body.name, scope);
 
     if (!updated) {
-      return res.status(404).json(fail("Proje bulunamadi."));
+      return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     }
 
     const project = await getProjectById(projectId, scope);
@@ -72,14 +74,14 @@ projectRouter.patch("/:projectId", async (req, res, next) => {
   }
 });
 
-projectRouter.delete("/:projectId", async (req, res, next) => {
+projectRouter.delete("/:projectId", requireProjectAccess, requireProjectRole("admin"), async (req, res, next) => {
   try {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const deleted = await deleteProject(projectId, scope);
 
     if (!deleted) {
-      return res.status(404).json(fail("Proje bulunamadi."));
+      return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     }
 
     return res.json(ok(null));

@@ -25,6 +25,7 @@ import {
 import { getProjectById } from "../project/project.service";
 import { getUserScope } from "../auth/auth.middleware";
 import { fail, ok } from "../../shared/response";
+import { ErrorCode } from "../../shared/errorCodes";
 
 export const apiRuntimeRouter = Router({ mergeParams: true });
 
@@ -52,7 +53,7 @@ apiRuntimeRouter.get("/", async (req, res, next) => {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(apiProject));
   } catch (error) {
     return next(error);
@@ -65,14 +66,14 @@ apiRuntimeRouter.patch("/", async (req, res, next) => {
     const patch = projectPatchSchema.parse(req.body);
     const scope = getUserScope(req);
     const ensured = await ensureProjectAndApi(projectId, scope);
-    if (!ensured) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!ensured) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const result = await updateApiProject(projectId, patch);
     if (!result.ok) {
       if (result.reason === "slug_conflict") {
-        return res.status(409).json(fail("Slug zaten kullaniliyor."));
+        return res.status(409).json(fail("Slug zaten kullaniliyor.", ErrorCode.CONFLICT));
       }
-      return res.status(404).json(fail("API yapilandirmasi bulunamadi."));
+      return res.status(404).json(fail("API yapilandirmasi bulunamadi.", ErrorCode.NOT_FOUND));
     }
     return res.json(ok(result.data));
   } catch (error) {
@@ -90,7 +91,7 @@ apiRuntimeRouter.get("/clients", async (req, res, next) => {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const clients = await listClients(apiProject.id);
     return res.json(ok(clients));
   } catch (error) {
@@ -104,7 +105,7 @@ apiRuntimeRouter.post("/clients", async (req, res, next) => {
     const body = clientCreateBody.parse(req.body);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const created = await createClient(apiProject.id, body);
     return res.status(201).json(
@@ -121,10 +122,10 @@ apiRuntimeRouter.post("/clients/:clientId/revoke", async (req, res, next) => {
     const clientId = z.string().uuid().parse(req.params.clientId);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const result = await revokeClient(apiProject.id, clientId);
-    if (!result) return res.status(404).json(fail("Token bulunamadi."));
+    if (!result) return res.status(404).json(fail("Token bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(null));
   } catch (error) {
     return next(error);
@@ -137,10 +138,10 @@ apiRuntimeRouter.delete("/clients/:clientId", async (req, res, next) => {
     const clientId = z.string().uuid().parse(req.params.clientId);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const result = await deleteClient(apiProject.id, clientId);
-    if (!result) return res.status(404).json(fail("Token bulunamadi."));
+    if (!result) return res.status(404).json(fail("Token bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(null));
   } catch (error) {
     return next(error);
@@ -164,7 +165,7 @@ apiRuntimeRouter.get("/users", async (req, res, next) => {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const users = await listUsers(apiProject.id);
     return res.json(ok(users));
   } catch (error) {
@@ -178,11 +179,11 @@ apiRuntimeRouter.post("/users", async (req, res, next) => {
     const body = userCreateBody.parse(req.body);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const created = await createUser(apiProject.id, body);
     if (!created.ok) {
-      return res.status(409).json(fail("Bu e-posta zaten kayitli."));
+      return res.status(409).json(fail("Bu e-posta zaten kayitli.", ErrorCode.CONFLICT));
     }
     return res.status(201).json(ok(created.data));
   } catch (error) {
@@ -197,10 +198,10 @@ apiRuntimeRouter.patch("/users/:userId", async (req, res, next) => {
     const patch = userUpdateBody.parse(req.body);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const result = await updateUser(apiProject.id, userId, patch);
-    if (!result.ok) return res.status(404).json(fail("Kullanici bulunamadi."));
+    if (!result.ok) return res.status(404).json(fail("Kullanici bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(result.data));
   } catch (error) {
     return next(error);
@@ -213,9 +214,9 @@ apiRuntimeRouter.delete("/users/:userId", async (req, res, next) => {
     const userId = z.string().uuid().parse(req.params.userId);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const deleted = await deleteUser(apiProject.id, userId);
-    if (!deleted) return res.status(404).json(fail("Kullanici bulunamadi."));
+    if (!deleted) return res.status(404).json(fail("Kullanici bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(null));
   } catch (error) {
     return next(error);
@@ -235,7 +236,7 @@ apiRuntimeRouter.get("/roles", async (req, res, next) => {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const roles = await listRoles(apiProject.id);
     return res.json(ok(roles));
   } catch (error) {
@@ -249,9 +250,9 @@ apiRuntimeRouter.post("/roles", async (req, res, next) => {
     const body = roleCreateBody.parse(req.body);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const result = await createRole(apiProject.id, body);
-    if (!result.ok) return res.status(409).json(fail("Ayni isimli rol mevcut."));
+    if (!result.ok) return res.status(409).json(fail("Ayni isimli rol mevcut.", ErrorCode.CONFLICT));
     return res.status(201).json(ok(result.data));
   } catch (error) {
     return next(error);
@@ -265,13 +266,13 @@ apiRuntimeRouter.patch("/roles/:roleId", async (req, res, next) => {
     const body = roleUpdateBody.parse(req.body);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const result = await updateRole(apiProject.id, roleId, body);
     if (!result.ok) {
       if (result.reason === "duplicate") {
-        return res.status(409).json(fail("Ayni isimli rol mevcut."));
+        return res.status(409).json(fail("Ayni isimli rol mevcut.", ErrorCode.CONFLICT));
       }
-      return res.status(404).json(fail("Rol bulunamadi."));
+      return res.status(404).json(fail("Rol bulunamadi.", ErrorCode.NOT_FOUND));
     }
     return res.json(ok(result.data));
   } catch (error) {
@@ -285,9 +286,9 @@ apiRuntimeRouter.delete("/roles/:roleId", async (req, res, next) => {
     const roleId = z.string().uuid().parse(req.params.roleId);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const deleted = await deleteRole(apiProject.id, roleId);
-    if (!deleted) return res.status(404).json(fail("Rol bulunamadi."));
+    if (!deleted) return res.status(404).json(fail("Rol bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(null));
   } catch (error) {
     return next(error);
@@ -312,7 +313,7 @@ apiRuntimeRouter.get("/permissions", async (req, res, next) => {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const list = await listPermissions(apiProject.id);
     return res.json(ok({ actions: RUNTIME_ACTIONS, permissions: list }));
   } catch (error) {
@@ -327,14 +328,14 @@ apiRuntimeRouter.put("/roles/:roleId/permissions", async (req, res, next) => {
     const body = permissionsBody.parse(req.body);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const result = await replacePermissionsForRole(
       apiProject.id,
       roleId,
       body.permissions,
     );
-    if (!result.ok) return res.status(404).json(fail("Rol bulunamadi."));
+    if (!result.ok) return res.status(404).json(fail("Rol bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(result.data));
   } catch (error) {
     return next(error);
@@ -357,15 +358,15 @@ apiRuntimeRouter.get("/codegen", async (req, res, next) => {
     const query = codegenQuery.parse(req.query);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const { generateBackendProject } = await import("../codegen/codegen.service");
     const result = await generateBackendProject(projectId, query.stack);
     if (!result.ok) {
       if (result.reason === "project_not_found") {
-        return res.status(404).json(fail("Proje bulunamadi."));
+        return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
       }
-      return res.status(400).json(fail("Desteklenmeyen stack."));
+      return res.status(400).json(fail("Desteklenmeyen stack.", ErrorCode.VALIDATION));
     }
 
     if (query.format === "zip") {
@@ -390,10 +391,10 @@ apiRuntimeRouter.get("/openapi.json", async (req, res, next) => {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const schema = await getRuntimeSchemaForProject(projectId);
-    if (!schema) return res.status(404).json(fail("Proje sema bulunamadi."));
+    if (!schema) return res.status(404).json(fail("Proje sema bulunamadi.", ErrorCode.NOT_FOUND));
 
     const doc = buildRuntimeOpenApi(schema, { serverUrl: `/p/${apiProject.slug}` });
     if (req.query.download === "true") {
@@ -415,7 +416,7 @@ apiRuntimeRouter.get("/audit", async (req, res, next) => {
     const query = auditQuery.parse(req.query);
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
-    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const list = await listAudit(apiProject.id, {
       limit: query.limit ?? 50,

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { exportAsCsv, exportAsJson, exportAsSql, streamCsvExport, streamSqlExport } from "./export.service";
 import { csvExportQuerySchema, paramsExportSchema, sqlExportQuerySchema } from "./export.schema";
+import { ErrorCode } from "../../shared/errorCodes";
 
 export const exportRouter = Router({ mergeParams: true });
 
@@ -9,7 +10,7 @@ exportRouter.get("/json", async (req, res, next) => {
     const { projectId } = paramsExportSchema.parse(req.params);
     const result = await exportAsJson(projectId);
     if (!result.ok) {
-      return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+      return res.status(404).json({ ok: false, error: "Proje bulunamadi.", code: ErrorCode.NOT_FOUND });
     }
     return res.json({ ok: true, data: result.data });
   } catch (error) {
@@ -38,7 +39,7 @@ exportRouter.get("/sql", async (req, res, next) => {
         return res.end();
       } catch (error) {
         if (error instanceof Error && error.message === "project_not_found") {
-          return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+          return res.status(404).json({ ok: false, error: "Proje bulunamadi.", code: ErrorCode.NOT_FOUND });
         }
         throw error;
       }
@@ -46,7 +47,7 @@ exportRouter.get("/sql", async (req, res, next) => {
 
     const result = await exportAsSql(projectId, query.dialect, withData, dropIfExists);
     if (!result.ok) {
-      return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+      return res.status(404).json({ ok: false, error: "Proje bulunamadi.", code: ErrorCode.NOT_FOUND });
     }
     if (query.download) {
       const filename = `project-${projectId}-${query.dialect}.sql`;
@@ -81,15 +82,15 @@ exportRouter.get("/csv", async (req, res, next) => {
         return res.end();
       } catch (error) {
         if (error instanceof Error && error.message === "project_not_found") {
-          return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+          return res.status(404).json({ ok: false, error: "Proje bulunamadi.", code: ErrorCode.NOT_FOUND });
         }
         throw error;
       }
     }
 
-    const result = await exportAsCsv(projectId);
+      const result = await exportAsCsv(projectId);
     if (!result.ok) {
-      return res.status(404).json({ ok: false, error: "Proje bulunamadi." });
+      return res.status(404).json({ ok: false, error: "Proje bulunamadi.", code: ErrorCode.NOT_FOUND });
     }
     return res.json({ ok: true, data: result.data });
   } catch (error) {

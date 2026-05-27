@@ -5,6 +5,8 @@ import rateLimit from "express-rate-limit";
 import swaggerUi from "swagger-ui-express";
 import { ZodError } from "zod";
 import { httpLogger, logger } from "./shared/logger";
+import { metricsMiddleware } from "./modules/metrics/metrics.middleware";
+import { getMetrics } from "./modules/metrics/metrics.service";
 import { projectRouter } from "./modules/project/project.routes";
 import { schemaRouter } from "./modules/schema/schema.routes";
 import { dataRouter } from "./modules/data/data.routes";
@@ -25,6 +27,14 @@ import { apiRuntimeRouter } from "./modules/apiRuntime/apiRuntime.routes";
 import { adminRuntimeRouter } from "./modules/adminRuntime/adminRuntime.routes";
 import { adminPublicRouter } from "./modules/adminRuntime/adminRuntime.public.routes";
 import { apiKeysRouter } from "./modules/apiKeys/apiKeys.routes";
+import { webhooksRouter } from "./modules/webhooks/webhooks.routes";
+import { viewsRouter } from "./modules/views/views.routes";
+import { externalRouter } from "./modules/external/external.routes";
+import { membersRouter } from "./modules/members/members.routes";
+import { graphqlRouter } from "./modules/graphql/graphql.routes";
+import { pluginsRouter } from "./modules/plugins/plugins.routes";
+import { setupOAuth } from "./modules/oauth/oauth.service";
+import { oauthRouter } from "./modules/oauth/oauth.routes";
 import { findActiveByRawKey, recordKeyUsage } from "./modules/apiKeys/apiKeys.service";
 import { getUserById } from "./modules/auth/auth.service";
 import { attachUserFromToken } from "./modules/auth/auth.middleware";
@@ -36,12 +46,30 @@ import { openApiDocument } from "./openapi";
 import { ApiError } from "./shared/errors";
 import { isSqliteConstraintError } from "./shared/validators";
 import { fail } from "./shared/response";
+import { ErrorCode } from "./shared/errorCodes";
+import { versionMiddleware } from "./modules/versioning/versioning.middleware";
+
+const keyedLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.header("x-api-key") ?? "keyless",
+});
+
+const anonymousLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 export const createApp = async () => {
   await getDb();
   await cleanupExpiredTokens().catch(() => undefined);
 
   const app = express();
+  setupOAuth();
   const apiKey = env.apiKey;
 
   app.use(
@@ -52,28 +80,39 @@ export const createApp = async () => {
     }),
   );
   app.use(httpLogger);
-  app.use(
-    rateLimit({
-      windowMs: 60 * 1000,
-      max: 600,
-      standardHeaders: true,
-      legacyHeaders: false,
-    }),
-  );
   app.use(express.json({ limit: "25mb" }));
+  app.use(metricsMiddleware);
+  app.use(versionMiddleware);
+
+  app.use((req, res, next) => {
+    const p = req.path;
+    if (
+      p === "/health" ||
+      p === "/metrics" ||
+      p.startsWith("/api/docs") ||
+      p.startsWith("/api/admin-public") ||
+      p.startsWith("/api/oauth")
+    ) {
+      return anonymousLimiter(req, res, next);
+    }
+    return keyedLimiter(req, res, next);
+  });
 
   app.use(async (req, res, next) => {
+    const p = req.path;
     if (
-      req.path === "/health" ||
-      req.path.startsWith("/api/docs") ||
-      req.path.startsWith("/api/admin-public")
+      p === "/health" ||
+      p === "/metrics" ||
+      p.startsWith("/api/docs") ||
+      p.startsWith("/api/admin-public") ||
+      p.startsWith("/api/oauth")
     ) {
       return next();
     }
 
     const incomingApiKey = req.header("x-api-key");
     if (!incomingApiKey) {
-      return res.status(401).json(fail("Yetkisiz istek."));
+      return res.status(401).json(fail("Yetkisiz istek.", ErrorCode.UNAUTHORIZED));
     }
 
     if (apiKey && incomingApiKey === apiKey) {
@@ -97,9 +136,9 @@ export const createApp = async () => {
     }
 
     if (!apiKey) {
-      return res.status(500).json(fail("API_KEY tanimli degil. Ortam degiskenine API_KEY ekleyin."));
+      return res.status(500).json(fail("API_KEY tanimli degil. Ortam degiskenine API_KEY ekleyin.", ErrorCode.INTERNAL));
     }
-    return res.status(401).json(fail("Yetkisiz istek."));
+    return res.status(401).json(fail("Yetkisiz istek.", ErrorCode.UNAUTHORIZED));
   });
 
   app.use(attachUserFromToken);
@@ -175,51 +214,65 @@ export const createApp = async () => {
   app.get("/health", (_req, res) => {
     res.json({ ok: true, db: "connected" });
   });
+  app.get("/metrics", async (_req, res) => {
+    try {
+      const metrics = await getMetrics();
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.status(200).send(metrics);
+    } catch {
+      res.status(500).send("Metrics error");
+    }
+  });
   app.use("/api/docs", docsRouter);
   app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
   app.use("/api/admin-public", adminPublicRouter);
 
   app.use("/api/auth", authRouter);
-  app.use("/api/api-keys", apiKeysRouter);
-  app.use("/api/templates", templatesRouter);
-  app.use("/api/user-templates", userTemplatesRouter);
-  app.use("/api/projects/restore", backupRestoreRouter);
-  app.use("/api/audit", auditRouter);
-  app.use("/api/projects", projectRouter);
-  app.use("/api/projects/:projectId/backup", requireProjectAccess, backupExportRouter);
-  app.use("/api/projects/:projectId/snapshots", requireProjectAccess, snapshotsRouter);
-  app.use("/api/projects/:projectId/rest-api", requireProjectAccess, apiRuntimeRouter);
-  app.use(
-    "/api/projects/:projectId/admin-panel",
-    requireProjectAccess,
-    adminRuntimeRouter,
-  );
-  app.use(
-    "/api/projects/:projectId/tables/from-user-template",
-    requireProjectAccess,
-    projectFromUserTemplateRouter,
-  );
-  app.use("/api/projects/:projectId/tables/:tableId/rows", requireProjectAccess, dataRouter);
-  app.use("/api/projects/:projectId/tables", requireProjectAccess, schemaRouter);
-  app.use("/api/projects/:projectId/export", requireProjectAccess, exportRouter);
-  app.use("/api/meta", metaRouter);
+  app.use("/api/oauth", oauthRouter);
+
+  const v1Router = express.Router();
+
+  v1Router.use("/api-keys", apiKeysRouter);
+  v1Router.use("/templates", templatesRouter);
+  v1Router.use("/user-templates", userTemplatesRouter);
+  v1Router.use("/projects/restore", backupRestoreRouter);
+  v1Router.use("/audit", auditRouter);
+  v1Router.use("/projects", projectRouter);
+  v1Router.use("/projects/:projectId/backup", requireProjectAccess, backupExportRouter);
+  v1Router.use("/projects/:projectId/snapshots", requireProjectAccess, snapshotsRouter);
+  v1Router.use("/projects/:projectId/webhooks", requireProjectAccess, webhooksRouter);
+  v1Router.use("/projects/:projectId/views", requireProjectAccess, viewsRouter);
+  v1Router.use("/projects/:projectId/external", requireProjectAccess, externalRouter);
+  v1Router.use("/projects/:projectId/members", requireProjectAccess, membersRouter);
+  v1Router.use("/projects/:projectId/graphql", requireProjectAccess, graphqlRouter);
+  v1Router.use("/projects/:projectId/plugins", requireProjectAccess, pluginsRouter);
+  v1Router.use("/projects/:projectId/rest-api", requireProjectAccess, apiRuntimeRouter);
+  v1Router.use("/projects/:projectId/admin-panel", requireProjectAccess, adminRuntimeRouter);
+  v1Router.use("/projects/:projectId/tables/from-user-template", requireProjectAccess, projectFromUserTemplateRouter);
+  v1Router.use("/projects/:projectId/tables/:tableId/rows", requireProjectAccess, dataRouter);
+  v1Router.use("/projects/:projectId/tables", requireProjectAccess, schemaRouter);
+  v1Router.use("/projects/:projectId/export", requireProjectAccess, exportRouter);
+  v1Router.use("/meta", metaRouter);
+
+  app.use("/api/v1", v1Router);
+  app.use("/api", v1Router);
 
   app.use((error: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof ApiError) {
-      return res.status(error.statusCode).json(fail(error.message));
+      return res.status(error.statusCode).json(fail(error.message, error.code));
     }
 
     if (error instanceof ZodError) {
-      return res.status(400).json(fail("Validation hatasi.", error.issues));
+      return res.status(400).json(fail("Validation hatasi.", ErrorCode.VALIDATION, error.issues));
     }
 
     if (isSqliteConstraintError(error)) {
-      return res.status(409).json(fail("Conflict: benzersizlik veya butunluk kurali ihlali."));
+      return res.status(409).json(fail("Conflict: benzersizlik veya butunluk kurali ihlali.", ErrorCode.CONFLICT));
     }
 
     const message = error instanceof Error ? error.message : "Beklenmeyen hata.";
     logger.error({ err: error, reqId: req.id, path: req.path }, "unhandled-error");
-    return res.status(500).json(fail(message));
+    return res.status(500).json(fail(message, ErrorCode.INTERNAL));
   });
 
   return app;

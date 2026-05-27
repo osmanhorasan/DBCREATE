@@ -10,10 +10,16 @@
     "dev": "tsc --watch",
     "clean": "rimraf dist"
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "license": "MIT",
   "devDependencies": {
     "rimraf": "^6.0.1",
     "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "dbcreate": "file:../.."
   }
 }

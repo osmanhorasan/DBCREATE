@@ -389,7 +389,7 @@ const extractKey = (header: string | undefined): string => {
 export const requireApiKey: RequestHandler = (req, res, next) => {
   const key = req.header("x-api-key") || extractKey(req.header("authorization"));
   if (!env.apiKey || key !== env.apiKey) {
-    res.status(401).json({ ok: false, error: "unauthorized" });
+    res.status(401).json({ ok: false, error: "unauthorized", code: ErrorCode.UNAUTHORIZED });
     return;
   }
   next();
@@ -479,7 +479,7 @@ ${sym}Router.post("/", async (req, res, next) => {
     res.status(201).json({ ok: true, data: decodeRow(meta, created as Record<string, unknown>) });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ ok: false, error: "validation_error", details: err.flatten() });
+      res.status(400).json({ ok: false, error: "validation_error", details: err.flatten(), code: ErrorCode.VALIDATION });
       return;
     }
     next(err);
@@ -492,7 +492,7 @@ ${sym}Router.get("/:id", async (req, res, next) => {
     const db = await getDb();
     const row = await db.get(\`SELECT * FROM "\${TABLE_NAME}" WHERE id = ?\`, req.params.id);
     if (!row) {
-      res.status(404).json({ ok: false, error: "not_found" });
+      res.status(404).json({ ok: false, error: "not_found", code: ErrorCode.NOT_FOUND });
       return;
     }
     res.json({ ok: true, data: decodeRow(meta, row as Record<string, unknown>) });
@@ -509,7 +509,7 @@ ${sym}Router.patch("/:id", async (req, res, next) => {
       const db0 = await getDb();
       const row = await db0.get(\`SELECT * FROM "\${TABLE_NAME}" WHERE id = ?\`, req.params.id);
       if (!row) {
-        res.status(404).json({ ok: false, error: "not_found" });
+        res.status(404).json({ ok: false, error: "not_found", code: ErrorCode.NOT_FOUND });
         return;
       }
       res.json({ ok: true, data: decodeRow(meta, row as Record<string, unknown>) });
@@ -525,14 +525,14 @@ ${sym}Router.patch("/:id", async (req, res, next) => {
       req.params.id,
     );
     if (!result.changes) {
-      res.status(404).json({ ok: false, error: "not_found" });
+      res.status(404).json({ ok: false, error: "not_found", code: ErrorCode.NOT_FOUND });
       return;
     }
     const updated = await db.get(\`SELECT * FROM "\${TABLE_NAME}" WHERE id = ?\`, req.params.id);
     res.json({ ok: true, data: decodeRow(meta, updated as Record<string, unknown>) });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ ok: false, error: "validation_error", details: err.flatten() });
+      res.status(400).json({ ok: false, error: "validation_error", details: err.flatten(), code: ErrorCode.VALIDATION });
       return;
     }
     next(err);
@@ -544,7 +544,7 @@ ${sym}Router.delete("/:id", async (req, res, next) => {
     const db = await getDb();
     const result = await db.run(\`DELETE FROM "\${TABLE_NAME}" WHERE id = ?\`, req.params.id);
     if (!result.changes) {
-      res.status(404).json({ ok: false, error: "not_found" });
+      res.status(404).json({ ok: false, error: "not_found", code: ErrorCode.NOT_FOUND });
       return;
     }
     res.json({ ok: true, data: { id: req.params.id } });
@@ -599,7 +599,7 @@ export const createApp = () => {
   app.get("/openapi.json", (_req, res) => {
     const specPath = path.resolve(__dirname, "../openapi.json");
     if (!fs.existsSync(specPath)) {
-      res.status(404).json({ ok: false, error: "openapi_not_found" });
+      res.status(404).json({ ok: false, error: "openapi_not_found", code: ErrorCode.NOT_FOUND });
       return;
     }
     res.type("application/json").send(fs.readFileSync(specPath, "utf-8"));
@@ -609,7 +609,7 @@ export const createApp = () => {
 
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(err);
-    res.status(500).json({ ok: false, error: "internal_error" });
+    res.status(500).json({ ok: false, error: "internal_error", code: ErrorCode.INTERNAL });
   });
 
   return app;

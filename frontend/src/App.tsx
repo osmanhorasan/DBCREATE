@@ -45,6 +45,21 @@ const RestApiPage = lazy(() =>
 const AdminPanelPage = lazy(() =>
   import("@/pages/AdminPanelPage").then((m) => ({ default: m.AdminPanelPage })),
 );
+const WebhooksPage = lazy(() =>
+  import("@/pages/WebhooksPage").then((m) => ({ default: m.WebhooksPage })),
+);
+const ViewsPage = lazy(() =>
+  import("@/pages/ViewsPage").then((m) => ({ default: m.ViewsPage })),
+);
+const ExternalConnectionsPage = lazy(() =>
+  import("@/pages/ExternalConnectionsPage").then((m) => ({ default: m.ExternalConnectionsPage })),
+);
+const MembersPage = lazy(() =>
+  import("@/pages/MembersPage").then((m) => ({ default: m.MembersPage })),
+);
+const PluginsPage = lazy(() =>
+  import("@/pages/PluginsPage").then((m) => ({ default: m.PluginsPage })),
+);
 const NotFoundPage = lazy(() =>
   import("@/pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })),
 );
@@ -81,6 +96,11 @@ export default function App() {
                 <Route path="/projects/:projectId/export" element={<ExportPage />} />
                 <Route path="/projects/:projectId/rest-api" element={<RestApiPage />} />
                 <Route path="/projects/:projectId/admin-panel" element={<AdminPanelPage />} />
+                <Route path="/projects/:projectId/webhooks" element={<WebhooksPage />} />
+                <Route path="/projects/:projectId/views" element={<ViewsPage />} />
+                <Route path="/projects/:projectId/external" element={<ExternalConnectionsPage />} />
+                <Route path="/projects/:projectId/members" element={<MembersPage />} />
+                <Route path="/projects/:projectId/plugins" element={<PluginsPage />} />
                 <Route
                   path="/projects/:projectId/tables/:tableId/rows"
                   element={<RowsPage />}

@@ -12,6 +12,7 @@ import {
 import { getDb } from "../db";
 import { getRuntime } from "../context";
 import { fail, ok } from "../response";
+import { ErrorCode } from "../errors";
 
 type StoredRow = {
   id: string;
@@ -56,11 +57,11 @@ export const buildDataRouter = () => {
   router.get("/:tableName", async (req, res, next) => {
     try {
       const ctx = requireActor(req);
-      if (!ctx) return res.status(401).json(fail("Yetkisiz."));
+      if (!ctx) return res.status(401).json(fail("Yetkisiz.", ErrorCode.UNAUTHORIZED));
       const table = findTable(req);
-      if (!table) return res.status(404).json(fail("Tablo bulunamadi."));
+      if (!table) return res.status(404).json(fail("Tablo bulunamadi.", ErrorCode.NOT_FOUND));
       const perm = evaluatePermission(ctx.actor!, ctx.permissions, table.id, "list");
-      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz."));
+      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz.", ErrorCode.FORBIDDEN));
 
       const parsed = parseQuery(req.query as Record<string, unknown>);
       const db = await getDb();
@@ -104,11 +105,11 @@ export const buildDataRouter = () => {
   router.get("/:tableName/:rowId", async (req, res, next) => {
     try {
       const ctx = requireActor(req);
-      if (!ctx) return res.status(401).json(fail("Yetkisiz."));
+      if (!ctx) return res.status(401).json(fail("Yetkisiz.", ErrorCode.UNAUTHORIZED));
       const table = findTable(req);
-      if (!table) return res.status(404).json(fail("Tablo bulunamadi."));
+      if (!table) return res.status(404).json(fail("Tablo bulunamadi.", ErrorCode.NOT_FOUND));
       const perm = evaluatePermission(ctx.actor!, ctx.permissions, table.id, "read");
-      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz."));
+      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz.", ErrorCode.FORBIDDEN));
 
       const db = await getDb();
       const row = await db.get<StoredRow>(
@@ -117,7 +118,7 @@ export const buildDataRouter = () => {
         ctx.project.projectId,
         table.id,
       );
-      if (!row) return res.status(404).json(fail("Kayit bulunamadi."));
+      if (!row) return res.status(404).json(fail("Kayit bulunamadi.", ErrorCode.NOT_FOUND));
       const parsed = parseStored(row);
       return res.json(
         ok({
@@ -135,15 +136,15 @@ export const buildDataRouter = () => {
   router.post("/:tableName", async (req, res, next) => {
     try {
       const ctx = requireActor(req);
-      if (!ctx) return res.status(401).json(fail("Yetkisiz."));
+      if (!ctx) return res.status(401).json(fail("Yetkisiz.", ErrorCode.UNAUTHORIZED));
       const table = findTable(req);
-      if (!table) return res.status(404).json(fail("Tablo bulunamadi."));
+      if (!table) return res.status(404).json(fail("Tablo bulunamadi.", ErrorCode.NOT_FOUND));
       const perm = evaluatePermission(ctx.actor!, ctx.permissions, table.id, "create");
-      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz."));
+      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz.", ErrorCode.FORBIDDEN));
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const validation = validateRowForCreate(table, body);
-      if (!validation.ok) return res.status(400).json(fail(validation.error));
+      if (!validation.ok) return res.status(400).json(fail(validation.error, ErrorCode.VALIDATION));
 
       const db = await getDb();
       const id = randomUUID();
@@ -174,11 +175,11 @@ export const buildDataRouter = () => {
   router.patch("/:tableName/:rowId", async (req, res, next) => {
     try {
       const ctx = requireActor(req);
-      if (!ctx) return res.status(401).json(fail("Yetkisiz."));
+      if (!ctx) return res.status(401).json(fail("Yetkisiz.", ErrorCode.UNAUTHORIZED));
       const table = findTable(req);
-      if (!table) return res.status(404).json(fail("Tablo bulunamadi."));
+      if (!table) return res.status(404).json(fail("Tablo bulunamadi.", ErrorCode.NOT_FOUND));
       const perm = evaluatePermission(ctx.actor!, ctx.permissions, table.id, "update");
-      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz."));
+      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz.", ErrorCode.FORBIDDEN));
 
       const db = await getDb();
       const current = await db.get<StoredRow>(
@@ -187,12 +188,12 @@ export const buildDataRouter = () => {
         ctx.project.projectId,
         table.id,
       );
-      if (!current) return res.status(404).json(fail("Kayit bulunamadi."));
+      if (!current) return res.status(404).json(fail("Kayit bulunamadi.", ErrorCode.NOT_FOUND));
       const validation = validateRowForUpdate(
         table,
         (req.body ?? {}) as Record<string, unknown>,
       );
-      if (!validation.ok) return res.status(400).json(fail(validation.error));
+      if (!validation.ok) return res.status(400).json(fail(validation.error, ErrorCode.VALIDATION));
 
       const merged = { ...JSON.parse(current.data_json), ...validation.data };
       const now = new Date().toISOString();
@@ -218,11 +219,11 @@ export const buildDataRouter = () => {
   router.delete("/:tableName/:rowId", async (req, res, next) => {
     try {
       const ctx = requireActor(req);
-      if (!ctx) return res.status(401).json(fail("Yetkisiz."));
+      if (!ctx) return res.status(401).json(fail("Yetkisiz.", ErrorCode.UNAUTHORIZED));
       const table = findTable(req);
-      if (!table) return res.status(404).json(fail("Tablo bulunamadi."));
+      if (!table) return res.status(404).json(fail("Tablo bulunamadi.", ErrorCode.NOT_FOUND));
       const perm = evaluatePermission(ctx.actor!, ctx.permissions, table.id, "delete");
-      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz."));
+      if (!perm.allowed) return res.status(403).json(fail("Yetkisiz.", ErrorCode.FORBIDDEN));
 
       const db = await getDb();
       const result = await db.run(
@@ -232,7 +233,7 @@ export const buildDataRouter = () => {
         table.id,
       );
       if ((result.changes ?? 0) === 0)
-        return res.status(404).json(fail("Kayit bulunamadi."));
+        return res.status(404).json(fail("Kayit bulunamadi.", ErrorCode.NOT_FOUND));
       return res.json(ok(null));
     } catch (error) {
       return next(error);

@@ -61,11 +61,35 @@ export function RelationsPage() {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<RelationForm>(emptyForm);
-  const [positions, setPositions] = useState<Record<string, CanvasPosition>>({});
+  const [positions, setPositions] = useState<Record<string, CanvasPosition>>(() => {
+    try {
+      const stored = localStorage.getItem(`dbcreate.er.positions.${projectId}`);
+      return stored ? JSON.parse(stored) : {};
+    } catch {
+      return {};
+    }
+  });
   const [dragging, setDragging] = useState<DragState>(null);
   const [panning, setPanning] = useState<PanDragState>(null);
-  const [pan, setPan] = useState<PanState>({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<PanState>(() => {
+    try {
+      const stored = localStorage.getItem(`dbcreate.er.view.${projectId}`);
+      if (!stored) return { x: 0, y: 0 };
+      return (JSON.parse(stored) as { pan?: PanState }).pan ?? { x: 0, y: 0 };
+    } catch {
+      return { x: 0, y: 0 };
+    }
+  });
+  const [zoom, setZoom] = useState(() => {
+    try {
+      const stored = localStorage.getItem(`dbcreate.er.view.${projectId}`);
+      if (!stored) return 1;
+      const parsed = JSON.parse(stored) as { zoom?: number };
+      return typeof parsed.zoom === "number" ? clamp(parsed.zoom, MIN_ZOOM, MAX_ZOOM) : 1;
+    } catch {
+      return 1;
+    }
+  });
   const [viewportSize, setViewportSize] = useState({ width: 900, height: 520 });
 
   const tablesQ = useQuery({
@@ -169,52 +193,27 @@ export function RelationsPage() {
   const positionKey = `dbcreate.er.positions.${projectId}`;
   const viewKey = `dbcreate.er.view.${projectId}`;
 
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(positionKey);
-      if (stored) setPositions(JSON.parse(stored));
-    } catch {
-      // ignore localStorage parse errors
-    }
-  }, [positionKey]);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(viewKey);
-      if (!stored) return;
-      const parsed = JSON.parse(stored) as { pan?: PanState; zoom?: number };
-      if (parsed.pan) setPan(parsed.pan);
-      if (typeof parsed.zoom === "number") setZoom(clamp(parsed.zoom, MIN_ZOOM, MAX_ZOOM));
-    } catch {
-      // ignore localStorage parse errors
-    }
-  }, [viewKey]);
-
-  useEffect(() => {
-    if (!tablesQ.data || tablesQ.data.length === 0) return;
-    setPositions((current) => {
-      let changed = false;
-      const next = { ...current };
-      tablesQ.data.forEach((table, index) => {
-        if (!next[table.id]) {
-          changed = true;
-          next[table.id] = {
-            x: CANVAS_PADDING + (index % 3) * CARD_GAP_X,
-            y: CANVAS_PADDING + Math.floor(index / 3) * CARD_GAP_Y,
-          };
-        }
-      });
-      return changed ? next : current;
+  const mergedPositions = useMemo(() => {
+    if (!tablesQ.data) return positions;
+    const next = { ...positions };
+    tablesQ.data.forEach((table, index) => {
+      if (!next[table.id]) {
+        next[table.id] = {
+          x: CANVAS_PADDING + (index % 3) * CARD_GAP_X,
+          y: CANVAS_PADDING + Math.floor(index / 3) * CARD_GAP_Y,
+        };
+      }
     });
-  }, [tablesQ.data]);
+    return next;
+  }, [positions, tablesQ.data]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(positionKey, JSON.stringify(positions));
+      localStorage.setItem(positionKey, JSON.stringify(mergedPositions));
     } catch {
       // ignore quota errors
     }
-  }, [positionKey, positions]);
+  }, [positionKey, mergedPositions]);
 
   useEffect(() => {
     try {
@@ -285,14 +284,14 @@ export function RelationsPage() {
     let width = 900;
     let height = 420;
     for (const table of tablesQ.data ?? []) {
-      const pos = positions[table.id];
+      const pos = mergedPositions[table.id];
       if (!pos) continue;
       const rowCount = columnsByTableId.get(table.id)?.length ?? 0;
       width = Math.max(width, pos.x + CARD_WIDTH + CANVAS_PADDING);
       height = Math.max(height, pos.y + HEADER_HEIGHT + Math.max(rowCount, 1) * ROW_HEIGHT + CANVAS_PADDING);
     }
     return { width, height };
-  }, [columnsByTableId, positions, tablesQ.data]);
+  }, [columnsByTableId, mergedPositions, tablesQ.data]);
 
   const setZoomAroundCenter = (nextZoom: number) => {
     const next = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
@@ -472,8 +471,8 @@ export function RelationsPage() {
                 </marker>
               </defs>
               {(relationsQ.data ?? []).map((rel) => {
-                const source = getColumnAnchor(rel.sourceTableId, rel.sourceColumnId, positions, columnIndexById);
-                const target = getColumnAnchor(rel.targetTableId, rel.targetColumnId, positions, columnIndexById);
+                const source = getColumnAnchor(rel.sourceTableId, rel.sourceColumnId, mergedPositions, columnIndexById);
+                const target = getColumnAnchor(rel.targetTableId, rel.targetColumnId, mergedPositions, columnIndexById);
                 if (!source || !target) return null;
                 const sourceOnLeft = source.x > target.x;
                 const x1 = sourceOnLeft ? source.x : source.x + CARD_WIDTH;
@@ -497,36 +496,20 @@ export function RelationsPage() {
             </svg>
 
             {(tablesQ.data ?? []).map((table) => {
-              const pos = positions[table.id] ?? { x: CANVAS_PADDING, y: CANVAS_PADDING };
+              const pos = mergedPositions[table.id] ?? { x: CANVAS_PADDING, y: CANVAS_PADDING };
               const columns = columnsByTableId.get(table.id) ?? [];
               return (
                 <div
                   key={table.id}
-                  data-er-card="true"
-                  className="absolute overflow-hidden rounded-lg border bg-card shadow-sm"
-                  style={{ left: pos.x, top: pos.y, width: CARD_WIDTH }}
+                  className="absolute"
+                  style={{ left: pos.x, top: pos.y }}
                 >
                   <button
                     type="button"
-                    className="flex w-full cursor-grab items-center justify-between border-b bg-muted/40 px-3 py-2 text-left active:cursor-grabbing"
                     onPointerDown={(event) => {
-                      event.stopPropagation();
-                      const pos = positions[table.id] ?? {
-                        x: CANVAS_PADDING,
-                        y: CANVAS_PADDING,
-                      };
-                      const point = screenToCanvas(
-                        event.clientX,
-                        event.clientY,
-                        viewportRef.current,
-                        pan,
-                        zoom,
-                      );
-                      setDragging({
-                        tableId: table.id,
-                        dx: point.x - pos.x,
-                        dy: point.y - pos.y,
-                      });
+                      const dp = mergedPositions[table.id] ?? { x: CANVAS_PADDING, y: CANVAS_PADDING };
+                      const point = screenToCanvas(event.clientX, event.clientY, viewportRef.current, pan, zoom);
+                      setDragging({ tableId: table.id, dx: point.x - dp.x, dy: point.y - dp.y });
                     }}
                   >
                     <div className="min-w-0">
@@ -585,7 +568,7 @@ export function RelationsPage() {
           <ErMinimap
             canvasSize={canvasSize}
             pan={pan}
-            positions={positions}
+            positions={mergedPositions}
             tables={tablesQ.data ?? []}
             viewportSize={viewportSize}
             zoom={zoom}

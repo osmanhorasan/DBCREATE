@@ -1,18 +1,45 @@
 {
   "name": "@dbcreate/client",
-  "version": "0.1.0",
-  "description": "Typed client SDK for the No-Code DB API.",
+  "version": "0.2.0",
+  "description": "TypeScript client SDK for DBCreate Studio — type-safe API client for no-code database management, REST API runtime, and admin panel operations.",
+  "keywords": [
+    "dbcreate",
+    "no-code",
+    "database",
+    "api-client",
+    "typescript",
+    "sdk"
+  ],
+  "homepage": "https://github.com/osmanhorasan/DBCREATE#readme",
+  "bugs": { "url": "https://github.com/osmanhorasan/DBCREATE/issues" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/osmanhorasan/DBCREATE.git",
+    "directory": "packages/sdk"
+  },
+  "license": "MIT",
+  "author": "Osman Horasan",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "engines": { "node": ">=18" },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "clean": "rimraf dist"
+    "clean": "rimraf dist",
+    "prepublishOnly": "npm run clean && npm run build"
   },
-  "files": ["dist", "README.md"],
-  "license": "MIT",
   "devDependencies": {
     "rimraf": "^6.0.1",
     "typescript": "^5.7.2"

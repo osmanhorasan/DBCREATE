@@ -10,6 +10,7 @@ import { verifyPassword } from "../passwords";
 import { env } from "../config";
 import { getRuntime } from "../context";
 import { fail, ok } from "../response";
+import { ErrorCode } from "../errors";
 
 export const buildMeRouter = () => {
   const router = Router({ mergeParams: true });
@@ -17,11 +18,11 @@ export const buildMeRouter = () => {
     try {
       const ctx = getRuntime(req);
       if (!ctx.actor) {
-        return res.status(401).json(fail("Yetkisiz."));
+        return res.status(401).json(fail("Yetkisiz.", ErrorCode.UNAUTHORIZED));
       }
       if (ctx.actor.kind === "user") {
         const user = await findUserById(ctx.project.apiProjectId, ctx.actor.id);
-        if (!user) return res.status(404).json(fail("Kullanici yok."));
+        if (!user) return res.status(404).json(fail("Kullanici yok.", ErrorCode.NOT_FOUND));
         const actor = await loadActorForUser(user);
         return res.json(
           ok({
@@ -61,10 +62,10 @@ export const buildAuthRouter = () => {
       const body = loginBody.parse(req.body);
       const user = await findUserByEmail(ctx.project.apiProjectId, body.email);
       if (!user || user.status !== "active") {
-        return res.status(401).json(fail("Gecersiz kimlik bilgileri."));
+        return res.status(401).json(fail("Gecersiz kimlik bilgileri.", ErrorCode.UNAUTHORIZED));
       }
       if (!verifyPassword(body.password, user.password_hash)) {
-        return res.status(401).json(fail("Gecersiz kimlik bilgileri."));
+        return res.status(401).json(fail("Gecersiz kimlik bilgileri.", ErrorCode.UNAUTHORIZED));
       }
       const access = signJwt(
         {
@@ -108,7 +109,7 @@ export const buildAuthRouter = () => {
       const body = refreshBody.parse(req.body);
       const claims = verifyJwt(body.refreshToken, ctx.jwtSecret);
       if (!claims || claims.aud !== ctx.project.apiProjectId || claims.typ !== "refresh") {
-        return res.status(401).json(fail("Refresh token gecersiz."));
+        return res.status(401).json(fail("Refresh token gecersiz.", ErrorCode.UNAUTHORIZED));
       }
       const access = signJwt(
         { sub: claims.sub, kind: claims.kind, aud: claims.aud, typ: "access" },

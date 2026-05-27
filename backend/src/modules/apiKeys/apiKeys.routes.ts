@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { fail } from "../../shared/response";
+import { ErrorCode } from "../../shared/errorCodes";
 import { getUserScope } from "../auth/auth.middleware";
 import {
   createApiKey,
@@ -12,7 +13,7 @@ export const apiKeysRouter = Router();
 
 apiKeysRouter.use((req, res, next) => {
   if (!req.user) {
-    return res.status(401).json(fail("Bu islem icin oturum acmaniz gerekir."));
+    return res.status(401).json(fail("Bu islem icin oturum acmaniz gerekir.", ErrorCode.UNAUTHORIZED));
   }
   return next();
 });
@@ -47,7 +48,7 @@ apiKeysRouter.delete("/:keyId", async (req, res, next) => {
     const userId = getUserScope(req);
     const result = await revokeApiKey(userId, keyId);
     if (!result.ok) {
-      return res.status(404).json(fail("API anahtari bulunamadi."));
+      return res.status(404).json(fail("API anahtari bulunamadi.", ErrorCode.NOT_FOUND));
     }
     return res.json({ ok: true });
   } catch (error) {

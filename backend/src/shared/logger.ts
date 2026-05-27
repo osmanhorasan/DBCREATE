@@ -46,12 +46,12 @@ export const httpLogger: HttpLogger = pinoHttp({
   customErrorMessage: (req, res, err) =>
     `${req.method} ${req.url} -> ${res.statusCode} (${err.message})`,
   serializers: {
-    req: (req) => ({
-      id: req.id,
+    req: (req: IncomingMessage) => ({
+      id: (req as IncomingMessage & { id: string }).id,
       method: req.method,
       url: req.url,
     }),
-    res: (res) => ({
+    res: (res: ServerResponse) => ({
       statusCode: res.statusCode,
     }),
   },

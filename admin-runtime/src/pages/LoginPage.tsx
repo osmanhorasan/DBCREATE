@@ -1,10 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { fetchManifest } from "../lib/studioClient";
 import { login, RuntimeError } from "../lib/runtimeClient";
 import { setAuthState } from "../lib/auth";
+import { STUDIO_BASE_URL } from "../lib/config";
 import { toast } from "../lib/toast";
+
+const OAUTH_LABELS: Record<string, string> = {
+  google: "Google ile giris yap",
+  github: "GitHub ile giris yap",
+};
 
 export const LoginPage = () => {
   const { slug = "" } = useParams<{ slug: string }>();
@@ -13,6 +19,17 @@ export const LoginPage = () => {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [oauthProviders, setOauthProviders] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!slug) return;
+    fetch(`${STUDIO_BASE_URL}/api/oauth`)
+      .then((r) => r.json())
+      .then((body: { ok: boolean; data: { providers: string[] } }) => {
+        if (body.ok) setOauthProviders(body.data.providers);
+      })
+      .catch(() => {});
+  }, [slug]);
 
   const { data: manifest } = useQuery({
     queryKey: ["manifest", slug],
@@ -98,6 +115,25 @@ export const LoginPage = () => {
         >
           {submitting ? "Giris yapiliyor…" : "Giris yap"}
         </button>
+
+        {oauthProviders.length > 0 && (
+          <>
+            <div className="flex items-center gap-2 text-xs text-slate-400">
+              <span className="h-px flex-1 bg-slate-200" />
+              <span>veya</span>
+              <span className="h-px flex-1 bg-slate-200" />
+            </div>
+            {oauthProviders.map((provider) => (
+              <a
+                key={provider}
+                href={`${STUDIO_BASE_URL}/api/oauth/${provider}`}
+                className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-center text-slate-700 hover:bg-slate-50"
+              >
+                {OAUTH_LABELS[provider] ?? provider}
+              </a>
+            ))}
+          </>
+        )}
       </form>
     </div>
   );

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { buildBackup, restoreBackup, BackupPayload } from "./backup.service";
 import { getUserScope } from "../auth/auth.middleware";
 import { fail, ok } from "../../shared/response";
+import { ErrorCode } from "../../shared/errorCodes";
 
 const paramsSchema = z.object({ projectId: z.string().uuid() });
 const restoreBodySchema = z.object({
@@ -17,7 +18,7 @@ backupExportRouter.get("/", async (req, res, next) => {
     const { projectId } = paramsSchema.parse(req.params);
     const scope = getUserScope(req);
     const backup = await buildBackup(projectId, scope);
-    if (!backup) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!backup) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     if (req.query.download === "true" || req.query.download === "1") {
       const filename = `backup-${projectId}.json`;
@@ -43,7 +44,7 @@ backupRestoreRouter.post("/", async (req, res, next) => {
       body.newName,
     );
     if (!result.ok) {
-      return res.status(400).json(fail("Geri yukleme basarisiz: desteklenmeyen surum."));
+      return res.status(400).json(fail("Geri yukleme basarisiz: desteklenmeyen surum.", ErrorCode.VALIDATION));
     }
     return res.status(201).json(ok(result.data));
   } catch (error) {

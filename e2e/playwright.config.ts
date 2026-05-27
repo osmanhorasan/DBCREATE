@@ -1,0 +1,49 @@
+import { defineConfig, devices } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "./tests",
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  workers: 1,
+  reporter: process.env.CI ? "github" : "html",
+  timeout: 45_000,
+  expect: { timeout: 15_000 },
+
+  use: {
+    baseURL: "http://127.0.0.1:5173",
+    trace: "on-first-retry",
+    screenshot: "only-on-failure",
+  },
+
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
+    },
+  ],
+
+  webServer: [
+    {
+      command: process.env.CI
+        ? "node dist/server.js"
+        : "npm run dev:backend",
+      port: 3000,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        API_KEY: "test-e2e-key",
+        SQLITE_PATH: "./data/e2e.db",
+        LOG_LEVEL: "silent",
+      },
+      cwd: process.env.CI ? "backend" : "..",
+    },
+    {
+      command: "node e2e/serve-static.mjs",
+      port: 5173,
+      reuseExistingServer: !process.env.CI,
+      timeout: 15_000,
+      cwd: "..",
+    },
+  ],
+});

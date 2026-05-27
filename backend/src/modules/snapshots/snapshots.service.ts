@@ -99,7 +99,7 @@ export type SnapshotDiffResult = {
 const loadPayload = async (
   projectId: string,
   scope: string | null,
-  ref: "current" | string,
+  ref: string,
 ): Promise<
   | { ok: true; source: DiffSource; payload: BackupPayload }
   | { ok: false; reason: "snapshot_not_found" | "project_not_found" }
@@ -130,8 +130,8 @@ const loadPayload = async (
 export const diffSnapshots = async (
   projectId: string,
   scope: string | null,
-  fromRef: "current" | string,
-  toRef: "current" | string,
+  fromRef: string,
+  toRef: string,
   dialect: Dialect,
 ) => {
   const from = await loadPayload(projectId, scope, fromRef);

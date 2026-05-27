@@ -182,7 +182,7 @@ function csvToRows(parsed: ParsedCsv, columns: Column[]): Array<Record<string, u
         if (value !== undefined) data[column.name] = value;
       } catch (err) {
         const message = err instanceof Error ? err.message : "Bilinmeyen parse hatasi";
-        throw new Error(`Satir ${rowIndex + 2}: ${message}`);
+        throw new Error(`Satir ${rowIndex + 2}: ${message}`, { cause: err });
       }
     }
     return data;
@@ -274,7 +274,7 @@ function jsonToRows(
         if (value !== undefined) data[column.name] = value;
       } catch (err) {
         const message = err instanceof Error ? err.message : "Bilinmeyen parse hatasi";
-        throw new Error(`Kayit ${index + 1}: ${message}`);
+        throw new Error(`Kayit ${index + 1}: ${message}`, { cause: err });
       }
     }
     return data;
@@ -293,6 +293,7 @@ export function RowsPage() {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [filter, setFilter] = useState<FilterGroup | null>(null);
   const [sort, setSort] = useState<SortSpec>([]);
+  const [cursors, setCursors] = useState<Record<number, string>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<Row | null>(null);
   const [duplicatingRow, setDuplicatingRow] = useState<Row | null>(null);
@@ -358,15 +359,19 @@ export function RowsPage() {
     queryFn: () => api.columns.list(projectId, tableId),
   });
 
+  const cursor = page > 0 ? cursors[page - 1] : undefined;
+
   const rowsQ = useQuery({
-    queryKey: ["rows", projectId, tableId, page, pageSize, filter, sort],
+    queryKey: ["rows", projectId, tableId, page, pageSize, filter, sort, cursor],
     queryFn: async () => {
-      return api.rows.search(projectId, tableId, {
+      const result = await api.rows.search(projectId, tableId, {
         limit: pageSize,
-        offset: page * pageSize,
+        offset: cursor ? 0 : page * pageSize,
+        cursor,
         ...(sort.length > 0 ? { sort } : {}),
         ...(filter ? { filter } : {}),
       });
+      return result;
     },
     enabled: !!columnsQ.data,
   });
@@ -374,6 +379,18 @@ export function RowsPage() {
   useEffect(() => {
     setRowSelection({});
   }, [page, pageSize, filter, sort, projectId, tableId]);
+
+  useEffect(() => {
+    const nextCursor = rowsQ.data?.meta?.nextCursor;
+    if (nextCursor) {
+      setCursors((prev) => ({ ...prev, [page]: nextCursor }));
+    }
+  }, [rowsQ.data?.meta?.nextCursor, page]);
+
+  useEffect(() => {
+    setPage(0);
+    setCursors({});
+  }, [filter, sort, pageSize]);
 
   const createRow = useMutation({
     mutationFn: (data: Record<string, unknown>) => api.rows.create(projectId, tableId, data),
@@ -588,7 +605,7 @@ export function RowsPage() {
         ),
       },
     ];
-  }, [columnsQ.data, handleSort, t]);
+  }, [columnsQ.data, handleSort, t, saveInlineCell]);
 
   const tableData = rowsQ.data?.data ?? EMPTY_ROWS;
 
@@ -629,7 +646,7 @@ export function RowsPage() {
         <div>
           <h2 className="text-xl font-semibold">{tableQ.data?.name}</h2>
           <p className="text-xs text-muted-foreground">
-            {meta ? t("rows.recordCount", { count: formatNumber(meta.total) }) : t("common.loading")}
+            {meta ? t("rows.recordCount", { count: formatNumber(meta.total ?? 0) }) : t("common.loading")}
           </p>
         </div>
         <div className="flex gap-2">
@@ -728,6 +745,7 @@ export function RowsPage() {
             onChange={(e) => {
               setPageSize(Number(e.target.value));
               setPage(0);
+              setCursors({});
             }}
             className="h-8 w-20"
           >
@@ -751,7 +769,7 @@ export function RowsPage() {
         </div>
         <span>
           {t("rows.page", { page: formatNumber(page + 1) })}
-          {meta ? ` / ${formatNumber(Math.max(1, Math.ceil(meta.total / pageSize)))}` : ""}
+          {meta && meta.total != null ? ` / ${formatNumber(Math.max(1, Math.ceil(meta.total / pageSize)))}` : ""}
         </span>
         <div className="flex gap-1">
           <Button variant="ghost" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>
@@ -1268,15 +1286,6 @@ function CsvImportDialog({
   const [fileName, setFileName] = useState("");
   const [csvText, setCsvText] = useState("");
   const [delimiterChoice, setDelimiterChoice] = useState<DelimiterChoice>("auto");
-
-  useEffect(() => {
-    if (!open) {
-      setMode("file");
-      setFileName("");
-      setCsvText("");
-      setDelimiterChoice("auto");
-    }
-  }, [open]);
 
   const format = useMemo(
     () => detectFormat(csvText, fileName),

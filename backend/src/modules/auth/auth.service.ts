@@ -30,7 +30,7 @@ const verifyPassword = (password: string, stored: string): boolean => {
 
 const toPublic = (user: UserRow): PublicUser => ({ id: user.id, email: user.email });
 
-const issueToken = async (userId: string): Promise<IssuedToken> => {
+export const issueToken = async (userId: string): Promise<IssuedToken> => {
   const token = randomBytes(32).toString("hex");
   const now = new Date();
   const expiresAt = new Date(now.getTime() + env.tokenTtlSeconds * 1000).toISOString();

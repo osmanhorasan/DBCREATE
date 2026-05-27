@@ -14,6 +14,7 @@ export type AuditEvent = {
   resource: string;
   resourceId?: string | null;
   metadata?: Record<string, unknown>;
+  changes?: Array<{ field: string; from: unknown; to: unknown }> | undefined;
   ip?: string | null;
 };
 
@@ -24,7 +25,8 @@ const mapRow = (row: AuditLogRow) => ({
   action: row.action,
   resource: row.resource,
   resourceId: row.resource_id,
-  metadata: row.metadata_json ? JSON.parse(row.metadata_json) : null,
+  metadata: row.metadata_json ? (JSON.parse(row.metadata_json) as Record<string, unknown>) : null,
+  changes: row.changes_json ? (JSON.parse(row.changes_json) as Array<{ field: string; from: unknown; to: unknown }>) : null,
   ip: row.ip,
   createdAt: row.created_at,
 });
@@ -39,6 +41,7 @@ export const recordAudit = async (event: AuditEvent): Promise<void> => {
       resource: event.resource,
       resource_id: event.resourceId ?? null,
       metadata_json: event.metadata ? JSON.stringify(event.metadata) : null,
+      changes_json: event.changes ? JSON.stringify(event.changes) : null,
       ip: event.ip ?? null,
       created_at: new Date().toISOString(),
     });

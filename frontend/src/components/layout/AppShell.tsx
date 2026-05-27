@@ -151,7 +151,7 @@ export function AppShell() {
       <main className="flex-1 overflow-auto bg-background">
         <Outlet />
       </main>
-      <CommandPalette open={palette.open} onClose={() => palette.setOpen(false)} />
+      <CommandPalette key={String(palette.open)} open={palette.open} onClose={() => palette.setOpen(false)} />
       <KeyboardShortcutsDialog
         open={shortcuts.open}
         onOpenChange={shortcuts.setOpen}

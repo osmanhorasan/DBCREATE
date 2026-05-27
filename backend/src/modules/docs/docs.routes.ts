@@ -1,10 +1,19 @@
 import { Router } from "express";
-import { openApiDocument } from "../../openapi";
+import { openApiDocument, openApiDocumentV1 } from "../../openapi";
 import { buildPostmanCollection } from "./postman";
 
 export const docsRouter = Router();
 
+function getSpec(req: { header: (name: string) => string | undefined }): Record<string, unknown> {
+  const acceptVersion = req.header("Accept-Version") || req.header("X-API-Version");
+  if (acceptVersion === "v1") {
+    return openApiDocumentV1;
+  }
+  return openApiDocument;
+}
+
 docsRouter.get("/openapi.json", (req, res) => {
+  const spec = getSpec(req);
   if (req.query.download === "true") {
     res.setHeader(
       "Content-Disposition",
@@ -12,11 +21,12 @@ docsRouter.get("/openapi.json", (req, res) => {
     );
   }
   res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.send(JSON.stringify(openApiDocument, null, 2));
+  res.send(JSON.stringify(spec, null, 2));
 });
 
 docsRouter.get("/postman.json", (req, res) => {
-  const collection = buildPostmanCollection(openApiDocument as never);
+  const spec = getSpec(req);
+  const collection = buildPostmanCollection(spec);
   if (req.query.download === "true") {
     res.setHeader(
       "Content-Disposition",

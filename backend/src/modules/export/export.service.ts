@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { getDb } from "../../db/sqlite";
-import { Dialect, TYPE_MAPS, quoteIdentifier, mapType, CanonicalType } from "./generators/sql.generator";
+import { Dialect, TYPE_MAPS, quoteIdentifier, mapType } from "./generators/sql.generator";
 
 type TableMeta = {
   id: string;
@@ -72,7 +72,7 @@ const sqlValue = (value: unknown, type: string, dialect: Dialect): string => {
   }
 
   if (type === "int" || type === "bigint" || type === "decimal") {
-    return String(value);
+    return `${value}`;
   }
 
   if (type === "json") {
@@ -83,7 +83,7 @@ const sqlValue = (value: unknown, type: string, dialect: Dialect): string => {
     return `'${jsonString}'`;
   }
 
-  return `'${String(value).replace(/'/g, "''")}'`;
+  return `'${`${value}`.replace(/'/g, "''")}'`;
 };
 
 const ensureProjectExists = async (projectId: string): Promise<boolean> => {

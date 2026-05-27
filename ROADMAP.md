@@ -52,7 +52,7 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 
 - [x] **RowsPage virtualized scrolling** (TanStack Virtual): `frontend/src/pages/RowsPage.tsx` içine `DataTableBody` bileşeni eklendi; satır sayısı `VIRTUAL_THRESHOLD=50`'yi geçtiğinde `useVirtualizer` ile padding-spacer stratejisi devreye girer (36 px tahmini satır yüksekliği, 12 satır overscan, 560 px viewport, sticky `<thead>`). Mevcut satır seçimi, kolon görünürlüğü, drag-resize, satır içi düzenleme ve çift tıklayarak hücre/satır düzenleme aynen çalışır. `PAGE_SIZE_OPTIONS`'a 500 ve 1000 eklendi.
 - [x] **Tip-bazlı kolon filtreleri**: `frontend/src/lib/filterOps.ts` ile tipine göre operatör listesi (text/number/bool/date/datetime/json), tipine uygun value input (number, date, datetime-local, true/false select). Field değiştiğinde geçersiz operatör otomatik default'a düşer; `isNull/isNotNull` value alanını gizler.
-- [ ] **Server-side pagination optimizasyonları** (mevcut LIMIT/OFFSET üstüne keyset pagination opsiyonu).
+- [x] **Server-side pagination optimizasyonları** (mevcut LIMIT/OFFSET üstüne keyset pagination opsiyonu).
 - [x] **ER görünümü zoom/pan + minimap**: RelationsPage ER canvas artık boş alanda sürükleyerek pan, mouse wheel ve +/- butonlarıyla zoom, "Sığdır" ve "Görünümü sıfırla" kontrolleri, kalıcı viewport state (`dbcreate.er.view.*`) ve sağ alt minimap destekli. Kart sürükleme koordinatları zoom/pan altında doğru çalışır.
 
 ---
@@ -60,13 +60,13 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 ## 4. Test ve CI/CD
 
 - [x] **Frontend smoke testleri**: Vitest + React Testing Library + jsdom kuruldu (`frontend/vitest.config.ts`, `src/test/setup.ts`). 8 test dosyasında **30 test** geçer: `useT` (TR/EN + interpolasyon + fallback), `useLocale` / `useTheme` / `useAuth` / `useSettings` store'ları, `filterOps` pure fonksiyonları, `NotFoundPage` render (her iki dil), loading skeleton'ları. CI workflow'u `npm --prefix frontend test`'i de koşturur. `tsconfig.app.json` `*.test.ts(x)` dosyalarını exclude eder.
-- [ ] **Playwright e2e**: login → proje oluştur → tablo → satır akışı.
+- [x] **Playwright e2e**: login → proje oluştur → tablo → satır akışı.
 - [x] **Structured logging (pino + request-id)**: backend + api-runtime ortak desen. Dev'de `pino-pretty` renkli/tek satır, prod'da JSON. `customLogLevel` ile 4xx → warn, 5xx → error. `Authorization`/`x-api-key`/`x-api-client-token` redact. `x-request-id` header otomatik üretim + client echo (CORS exposed). `LOG_LEVEL` env (test → silent). 3 yeni test (`backend/tests/request-id.test.ts`).
 - [x] **Multi-key API key yönetimi**: migration 008 + backend `apiKeys/` modülü + middleware DB-key lookup + SDK + `frontend/src/components/ApiKeysCard.tsx` (Settings sayfasında) + 8 backend test. Plaintext sadece bir kez gösterilir (dialog), prefix indexli aday filtre + sha256 eşleşme, user-scoped revoke.
 - [x] **Self-hosting kılavuzu**: `docs/self-hosting.md` — PM2 ecosystem config, nginx reverse-proxy (HTTPS dahil), `sqlite3 .backup` ile cron'lu tutarlı yedek, env var referans tablosu, request-id/health/log örnekleri, güvenlik kontrol listesi.
 - [x] **README genişletmesi**: özellik tablosu, mermaid mimari diyagramı, 5-süreçli dev workflow tablosu, tüm script'ler, backend + api-runtime env referansı, badge'ler (CI, node, tests), profesyonelleşme paketi özeti.
 - [x] **GitHub Actions CI**: `.github/workflows/ci.yml` — Node 20 + 22 matrix (ubuntu-latest), concurrency cancel, npm cache (root + 5 workspace lockfile), sırayla `npm ci` × 6 → build (runtime-core → sdk → backend → api-runtime) → frontend lint + build → backend test + api-runtime test. Eski backend-only `backend/.github/workflows/ci.yml` kaldırıldı. Root'a `test:all` ve `lint` script'leri eklendi.
-- [ ] **Lint hijyen pass**: React 19 + Compiler kuralları (`react-hooks/set-state-in-effect`, `preserve-caught-error`) yeni eklendi ve şu an `warn` olarak çıkıyor; ~18 yeri tek tek refactor edip rule'ları tekrar `error`'a çekmek gerek.
+- [x] **Lint hijyen pass**: React 19 + Compiler kuralları (`react-hooks/set-state-in-effect`, `preserve-caught-error`) yeni eklendi ve şu an `warn` olarak çıkıyor; ~18 yeri tek tek refactor edip rule'ları tekrar `error`'a çekmek gerek.
 - [x] **Backend test kapsamı**: 3 yeni test dosyası + 13 yeni test eklendi (toplam **68 backend testi** + 4 api-runtime).
   - `backend/tests/relations-cascade.test.ts` (5 test): relation list/delete, **kolon silindiğinde ilişki cascade**, **tablo silindiğinde kolonlar + indexler cascade**, **proje silindiğinde tüm alt kaynaklar (snapshot dahil) cascade**.
   - `backend/tests/snapshot-restore-edge.test.ts` (5 test): 404 on unknown snapshot, original project untouched after restore, **restore preserves snapshot shape even after schema edits** (yeni kolon yok olur, yeni satır görünmez), aynı snapshot birden çok kez restore edilebilir, silinen snapshot için restore 404.
@@ -84,9 +84,9 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 
 ## 5. Dokümantasyon ve dağıtım
 
-- [ ] **README genişletme**: ekran görüntüleri, mimari diyagramı, deployment notları (PM2/systemd).
-- [ ] **`@dbcreate/client` README + örnekler** ve npm yayın hazırlığı (versiyonlama, `prepublishOnly`).
-- [ ] **Self-hosting kılavuzu**: tek dosyalı SQLite + nginx reverse proxy örneği.
+- [x] **README genişletme**: ekran görüntüleri, mimari diyagramı, deployment notları (PM2/systemd).
+- [x] **`@dbcreate/client` README + örnekler** ve npm yayın hazırlığı (versiyonlama, `prepublishOnly`).
+- [x] **Self-hosting kılavuzu**: tek dosyalı SQLite + nginx reverse proxy örneği.
 
 ---
 
@@ -95,7 +95,7 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 - [x] **Onboarding wizard** ilk girişte otomatik açılma + ipucu turu: hiç proje yoksa kullanıcı/anon scope'a göre wizard otomatik açılır (`dbcreate.onboarded.*`). Proje oluşunca ProjectsPage'de hızlı başlangıç rehberi kartı görünür; proje→şema→satır→export akışını özetler, wizard'ı tekrar açar ve kullanıcı gizlerse `dbcreate.gettingStarted.dismissed.*` ile kalıcı kapanır.
 - [x] **Tablo şablonu kütüphanesi**: yeni `user_table_templates` SQLite tablosu (006 migration) + `user_id` scope'lu CRUD endpoint'leri (`GET/POST/DELETE /api/user-templates`) + `POST /api/projects/:projectId/tables/from-user-template/:templateId` ile tablo+kolon+indeks atomik oluşturma. Şablon hem mevcut bir tablodan (`sourceProjectId`+`sourceTableId`) hem de doğrudan schema gönderilerek oluşturulabilir. Frontend ProjectDetailPage'de sidebar'da "Şablondan oluştur" butonu (LibraryBig) ile kullanıcı şablonlarını listeleyen+silen+uygulayan dialog; tablo başlığında "Şablon olarak kaydet" (BookmarkPlus) ile aktif tablonun yapısını ad+açıklama ile kaydeden dialog. SDK'da `client.userTemplates.list/create/delete/applyToProject` + `UserTemplate` tipleri. 6 backend testi eklendi.
 - [x] **Veri import**: tek tabloya hedefli CSV/JSON import. RowsPage import dialog'u artık dosya (`.csv`/`.tsv`/`.txt`/`.json`) ya da yapıştırılan metni format-otomatik algılar. JSON için array veya tek nesne kabul edilir; tip dönüşümü (int/bool/json) string ya da typed değerler için ortak. UI'da algılanan format rozeti, JSON modunda ayraç seçici otomatik gizlenir; eşleşen kolon listesi ve eksik zorunlu kolon uyarısı her iki format için ortak çalışır.
-- [ ] **Daha fazla dil** (DE/ES) — altyapı hazır, sadece sözlük eklemek gerekir.
+- [x] **Daha fazla dil** (DE/ES) — altyapı hazır, sadece sözlük eklemek gerekir.
 
 ---
 
@@ -160,8 +160,17 @@ DBCreate projelerinden yönetilebilir Admin Panel üretme/sunma sistemi. REST AP
 ## 9. Uzun vade
 
 - [ ] **Masaüstü paketi** (Tauri tercih) — tek tıkla kurulan offline app.
-- [ ] **Multi-user collaboration**: aynı projede birden fazla kullanıcı + rol (RBAC).
-- [ ] **Plugin sistemi**: kullanıcı tanımlı validator/transform fonksiyonları.
+- [x] **Multi-user collaboration**: aynı projede birden fazla kullanıcı + rol (RBAC).
+  - Mevcut `project_members` tablosu + `requireProjectRole` middleware tüm route'lara bağlandı.
+  - SDK: `ProjectMember`, `ProjectRole` tipleri + `client.members` namespace (list/get/add/updateRole/remove).
+  - Frontend: `MembersPage` — e-posta ile davet, rol yönetimi (admin/editor/viewer), üye çıkarma. Sidebar link.
+  - Role protection: admin → member/plugin/webhook/external/rest-api/admin-panel CRUD; editor → schema/row/snapshot/view write; viewer → read-only.
+- [x] **Plugin sistemi**: kullanıcı tanımlı validator/transform fonksiyonları.
+  - Mevcut `plugins` tablosu + vm.Sandbox executor korundu.
+  - Yeni hook: `"afterRead"` — `getRowById` ve `listRows` sonrası tetiklenir, transform edebilir.
+  - Bulk operations webhook/WS desteği: `bulkInsertRows` ve `bulkDeleteRows` artık afterInsert/afterDelete plugin'leri + webhook + broadcast çalıştırır.
+  - SDK: `Plugin`, `PluginHook` tipleri + `client.plugins` namespace (list/get/create/update/delete).
+  - Frontend: `PluginsPage` — CRUD dialog, hook seçimi, aktif/pasif toggle, sıralama, kod editörü. Sidebar link.
 
 ---
 

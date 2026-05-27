@@ -20,6 +20,7 @@ import {
 import { getProjectById } from "../project/project.service";
 import { getUserScope } from "../auth/auth.middleware";
 import { fail, ok } from "../../shared/response";
+import { ErrorCode } from "../../shared/errorCodes";
 
 export const adminRuntimeRouter = Router({ mergeParams: true });
 
@@ -45,7 +46,7 @@ adminRuntimeRouter.get("/", async (req, res, next) => {
     const { projectId } = projectParamsSchema.parse(req.params);
     const scope = getUserScope(req);
     const adminProject = await ensureProjectAndAdmin(projectId, scope);
-    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(adminProject));
   } catch (error) {
     return next(error);
@@ -58,14 +59,14 @@ adminRuntimeRouter.patch("/", async (req, res, next) => {
     const patch = adminProjectPatchSchema.parse(req.body);
     const scope = getUserScope(req);
     const ensured = await ensureProjectAndAdmin(projectId, scope);
-    if (!ensured) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!ensured) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const result = await updateAdminProject(projectId, patch);
     if (!result.ok) {
       if (result.reason === "slug_conflict") {
-        return res.status(409).json(fail("Slug zaten kullaniliyor."));
+        return res.status(409).json(fail("Slug zaten kullaniliyor.", ErrorCode.CONFLICT));
       }
-      return res.status(404).json(fail("Admin yapilandirmasi bulunamadi."));
+      return res.status(404).json(fail("Admin yapilandirmasi bulunamadi.", ErrorCode.NOT_FOUND));
     }
     return res.json(ok(result.data));
   } catch (error) {
@@ -78,7 +79,7 @@ adminRuntimeRouter.post("/bootstrap", async (req, res, next) => {
     const { projectId } = projectParamsSchema.parse(req.params);
     const scope = getUserScope(req);
     const adminProject = await ensureProjectAndAdmin(projectId, scope);
-    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const resources = await bootstrapResources(adminProject.id, projectId);
     return res.json(ok(resources));
   } catch (error) {
@@ -91,7 +92,7 @@ adminRuntimeRouter.get("/resources", async (req, res, next) => {
     const { projectId } = projectParamsSchema.parse(req.params);
     const scope = getUserScope(req);
     const adminProject = await ensureProjectAndAdmin(projectId, scope);
-    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
     const resources = await listResources(adminProject.id);
     return res.json(ok(resources));
   } catch (error) {
@@ -105,10 +106,10 @@ adminRuntimeRouter.patch("/resources/:resourceId", async (req, res, next) => {
     const patch = adminResourcePatchSchema.parse(req.body);
     const scope = getUserScope(req);
     const adminProject = await ensureProjectAndAdmin(projectId, scope);
-    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const updated = await updateResource(adminProject.id, resourceId, patch);
-    if (!updated) return res.status(404).json(fail("Kaynak bulunamadi."));
+    if (!updated) return res.status(404).json(fail("Kaynak bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(updated));
   } catch (error) {
     return next(error);
@@ -120,10 +121,10 @@ adminRuntimeRouter.delete("/resources/:resourceId", async (req, res, next) => {
     const { projectId, resourceId } = resourceParamsSchema.parse(req.params);
     const scope = getUserScope(req);
     const adminProject = await ensureProjectAndAdmin(projectId, scope);
-    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const removed = await deleteResource(adminProject.id, resourceId);
-    if (!removed) return res.status(404).json(fail("Kaynak bulunamadi."));
+    if (!removed) return res.status(404).json(fail("Kaynak bulunamadi.", ErrorCode.NOT_FOUND));
     return res.status(204).end();
   } catch (error) {
     return next(error);
@@ -137,10 +138,10 @@ adminRuntimeRouter.get(
       const { projectId, resourceId } = resourceParamsSchema.parse(req.params);
       const scope = getUserScope(req);
       const adminProject = await ensureProjectAndAdmin(projectId, scope);
-      if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+      if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
       const resource = await getResourceById(adminProject.id, resourceId);
-      if (!resource) return res.status(404).json(fail("Kaynak bulunamadi."));
+      if (!resource) return res.status(404).json(fail("Kaynak bulunamadi.", ErrorCode.NOT_FOUND));
 
       const fields = await listFieldOverrides(resource.id);
       return res.json(ok(fields));
@@ -158,16 +159,16 @@ adminRuntimeRouter.put(
       const data = adminFieldOverrideUpsertSchema.parse(req.body);
       const scope = getUserScope(req);
       const adminProject = await ensureProjectAndAdmin(projectId, scope);
-      if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+      if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
       const resource = await getResourceById(adminProject.id, resourceId);
-      if (!resource) return res.status(404).json(fail("Kaynak bulunamadi."));
+      if (!resource) return res.status(404).json(fail("Kaynak bulunamadi.", ErrorCode.NOT_FOUND));
 
       const result = await upsertFieldOverride(resource.id, data);
       if (!result.ok) {
         return res
           .status(400)
-          .json(fail("Kolon bu kaynaga ait degil."));
+          .json(fail("Kolon bu kaynaga ait degil.", ErrorCode.VALIDATION));
       }
       return res.json(ok(result.data));
     } catch (error) {
@@ -187,7 +188,7 @@ adminRuntimeRouter.get("/codegen", async (req, res, next) => {
     const query = codegenQuery.parse(req.query);
     const scope = getUserScope(req);
     const ensured = await ensureProjectAndAdmin(projectId, scope);
-    if (!ensured) return res.status(404).json(fail("Proje bulunamadi."));
+    if (!ensured) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
     const { generateAdminProject, buildAdminCodegenZip } = await import(
       "../adminCodegen/adminCodegen.service"
@@ -195,9 +196,9 @@ adminRuntimeRouter.get("/codegen", async (req, res, next) => {
     const result = await generateAdminProject(projectId, query.stack);
     if (!result.ok) {
       if (result.reason === "project_not_found") {
-        return res.status(404).json(fail("Admin paneli bulunamadi."));
+        return res.status(404).json(fail("Admin paneli bulunamadi.", ErrorCode.NOT_FOUND));
       }
-      return res.status(400).json(fail("Desteklenmeyen stack."));
+      return res.status(400).json(fail("Desteklenmeyen stack.", ErrorCode.VALIDATION));
     }
 
     if (query.format === "zip") {
@@ -224,13 +225,13 @@ adminRuntimeRouter.delete(
         overrideParamsSchema.parse(req.params);
       const scope = getUserScope(req);
       const adminProject = await ensureProjectAndAdmin(projectId, scope);
-      if (!adminProject) return res.status(404).json(fail("Proje bulunamadi."));
+      if (!adminProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
 
       const resource = await getResourceById(adminProject.id, resourceId);
-      if (!resource) return res.status(404).json(fail("Kaynak bulunamadi."));
+      if (!resource) return res.status(404).json(fail("Kaynak bulunamadi.", ErrorCode.NOT_FOUND));
 
       const removed = await deleteFieldOverride(resource.id, overrideId);
-      if (!removed) return res.status(404).json(fail("Override bulunamadi."));
+      if (!removed) return res.status(404).json(fail("Override bulunamadi.", ErrorCode.NOT_FOUND));
       return res.status(204).end();
     } catch (error) {
       return next(error);

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getDb } from "../../db/sqlite";
 import { projectRepo, Scope } from "./project.repo";
 
 export type Project = {
@@ -28,6 +29,16 @@ export const createProject = async (name: string, scope: Scope): Promise<Project
     updated_at: now,
   };
   await projectRepo.insert(project);
+
+  if (scope !== null) {
+    const db = await getDb();
+    const memberId = randomUUID();
+    await db.run(
+      "INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (?, ?, ?, 'admin', ?)",
+      memberId, id, scope, now,
+    );
+  }
+
   return project;
 };
 

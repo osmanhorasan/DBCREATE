@@ -501,7 +501,9 @@ const formatChangeValue = (value: unknown): string => {
   if (value === null) return "NULL";
   if (value === undefined) return "undefined";
   if (typeof value === "boolean") return value ? "true" : "false";
-  return String(value);
+  if (typeof value === "object") return JSON.stringify(value);
+
+  return `${value}`;
 };
 
 const emitIndexDiff = (

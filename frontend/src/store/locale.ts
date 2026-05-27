@@ -17,8 +17,10 @@ function detectInitial(): Locale {
   if (typeof navigator === "undefined") return "tr";
   const nav = navigator.language?.toLowerCase() ?? "";
   if (nav.startsWith("tr")) return "tr";
+  if (nav.startsWith("de")) return "de";
+  if (nav.startsWith("es")) return "es";
   if (nav.startsWith("en")) return "en";
-  return "tr";
+  return "en";
 }
 
 export const useLocale = create<LocaleState>()(

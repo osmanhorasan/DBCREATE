@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useMutation,
@@ -90,17 +90,20 @@ export function AdminPanelPage() {
     enabled: !!configQ.data,
   });
 
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const [description, setDescription] = useState("");
+  const [configDirty, setConfigDirty] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [slugDraft, setSlugDraft] = useState("");
+  const [descDraft, setDescDraft] = useState("");
+  const title = configDirty ? titleDraft : configQ.data?.title ?? "";
+  const slug = configDirty ? slugDraft : configQ.data?.slug ?? "";
+  const description = configDirty ? descDraft : configQ.data?.description ?? "";
 
-  useEffect(() => {
-    if (configQ.data) {
-      setTitle(configQ.data.title);
-      setSlug(configQ.data.slug);
-      setDescription(configQ.data.description ?? "");
-    }
-  }, [configQ.data]);
+  const handleConfigChange = (field: "title" | "slug" | "description", value: string) => {
+    if (!configDirty) setConfigDirty(true);
+    if (field === "title") setTitleDraft(value);
+    else if (field === "slug") setSlugDraft(value);
+    else setDescDraft(value);
+  };
 
   const saveConfig = useMutation({
     mutationFn: (patch: {
@@ -111,6 +114,7 @@ export function AdminPanelPage() {
     }) => api.adminPanel.update(projectId, patch),
     onSuccess: (data) => {
       qc.setQueryData(["adminPanel", projectId, "config"], data);
+      setConfigDirty(false);
       toast.success(t("adminPanel.toast.configSaved"));
     },
     onError: (err) => {
@@ -224,21 +228,21 @@ export function AdminPanelPage() {
               <Label>{t("adminPanel.fields.title")}</Label>
               <Input
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => handleConfigChange("title", e.target.value)}
               />
             </div>
             <div className="space-y-1">
               <Label>{t("adminPanel.fields.slug")}</Label>
               <Input
                 value={slug}
-                onChange={(e) => setSlug(e.target.value)}
+                onChange={(e) => handleConfigChange("slug", e.target.value)}
               />
             </div>
             <div className="space-y-1 md:col-span-2">
               <Label>{t("adminPanel.fields.description")}</Label>
               <Input
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => handleConfigChange("description", e.target.value)}
               />
             </div>
           </div>
@@ -261,19 +265,19 @@ export function AdminPanelPage() {
                 href={previewUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm hover:bg-accent"
+                className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
               >
-                <ExternalLink className="size-4" />{" "}
+                <ExternalLink className="size-4" />
                 {t("adminPanel.actions.openPreview")}
               </a>
             )}
             {!config?.enabled ? (
-              <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded">
+              <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-2 py-1 rounded">
                 <PowerOff className="size-3" />
                 {t("adminPanel.status.publicOff")}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded">
+              <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 px-2 py-1 rounded">
                 <Power className="size-3" />
                 {t("adminPanel.status.publicOn")}
               </span>
@@ -372,7 +376,7 @@ function AdminCodegenCard({ projectId }: { projectId: string }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Hammer className="h-4 w-4" />
+          <Hammer className="size-4" />
           {t("adminPanel.codegen.heading")}
         </CardTitle>
         <CardDescription>
@@ -404,13 +408,13 @@ function AdminCodegenCard({ projectId }: { projectId: string }) {
             onClick={() => previewQ.refetch()}
             disabled={previewQ.isFetching}
           >
-            <RefreshCw className="mr-2 h-3 w-3" />
+            <RefreshCw className="mr-2 size-4" />
             {previewQ.isFetching
               ? t("adminPanel.codegen.previewLoading")
               : t("adminPanel.codegen.refresh")}
           </Button>
           <Button type="button" onClick={handleDownload} disabled={downloading}>
-            <Download className="mr-2 h-3 w-3" />
+            <Download className="mr-2 size-4" />
             {t("adminPanel.codegen.download")}
           </Button>
         </div>
@@ -431,9 +435,9 @@ function AdminCodegenCard({ projectId }: { projectId: string }) {
                     key={f.path}
                     className="flex items-center gap-2 text-muted-foreground"
                   >
-                    <FileCode2 className="h-3 w-3 shrink-0" />
+                    <FileCode2 className="size-4 shrink-0" />
                     <span>{f.path}</span>
-                    <span className="ml-auto text-[10px]">
+                    <span className="ml-auto text-xs">
                       {f.content.length} B
                     </span>
                   </li>
@@ -473,12 +477,6 @@ function ResourceRow({
   const [icon, setIcon] = useState(resource.icon ?? "");
   const [sortOrder, setSortOrder] = useState(resource.sortOrder);
 
-  useEffect(() => {
-    setLabel(resource.label);
-    setIcon(resource.icon ?? "");
-    setSortOrder(resource.sortOrder);
-  }, [resource]);
-
   return (
     <div className="rounded-md border border-border bg-card">
       <div className="flex items-center justify-between gap-3 px-3 py-2">
@@ -503,7 +501,7 @@ function ResourceRow({
             onClick={onDelete}
             aria-label={t("common.delete")}
           >
-            <Trash2 className="size-4 text-red-600" />
+            <Trash2 className="size-4 text-destructive" />
           </Button>
         </div>
       </div>
@@ -604,12 +602,11 @@ function FieldOverridesEditor({
     },
   });
 
-  const fields = fieldsQ.data ?? [];
   const columns = columnsQ.data ?? [];
 
   const overrideByColumn = useMemo(
-    () => new Map(fields.map((f) => [f.columnId, f])),
-    [fields],
+    () => new Map((fieldsQ.data ?? []).map((f) => [f.columnId, f])),
+    [fieldsQ.data],
   );
 
   return (
@@ -673,15 +670,6 @@ function ColumnRow({
   const [required, setRequired] = useState<boolean | null>(
     override?.required ?? null,
   );
-
-  useEffect(() => {
-    setLabel(override?.label ?? "");
-    setHelpText(override?.helpText ?? "");
-    setInputType(override?.inputType ?? "");
-    setVisibleInList(override?.visibleInList ?? null);
-    setVisibleInForm(override?.visibleInForm ?? null);
-    setRequired(override?.required ?? null);
-  }, [override]);
 
   return (
     <div className="rounded border border-border bg-card px-3 py-2 space-y-2">

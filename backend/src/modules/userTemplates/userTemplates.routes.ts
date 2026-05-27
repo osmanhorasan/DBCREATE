@@ -10,6 +10,7 @@ import {
 } from "./userTemplates.service";
 import { getUserScope } from "../auth/auth.middleware";
 import { fail, ok } from "../../shared/response";
+import { ErrorCode } from "../../shared/errorCodes";
 
 export const userTemplatesRouter = Router();
 export const projectFromUserTemplateRouter = Router({ mergeParams: true });
@@ -71,11 +72,11 @@ userTemplatesRouter.post("/", async (req, res, next) => {
     if (!schema && body.sourceProjectId && body.sourceTableId) {
       schema = await captureSchemaFromTable(body.sourceProjectId, body.sourceTableId);
       if (!schema) {
-        return res.status(404).json(fail("Kaynak tablo bulunamadi."));
+        return res.status(404).json(fail("Kaynak tablo bulunamadi.", ErrorCode.NOT_FOUND));
       }
     }
     if (!schema) {
-      return res.status(400).json(fail("Sema bilgisi eksik."));
+      return res.status(400).json(fail("Sema bilgisi eksik.", ErrorCode.VALIDATION));
     }
 
     const result = await createUserTemplate(scope, {
@@ -84,7 +85,7 @@ userTemplatesRouter.post("/", async (req, res, next) => {
       schema,
     });
     if (!result.ok) {
-      return res.status(409).json(fail("Ayni isimli sablon mevcut."));
+      return res.status(409).json(fail("Ayni isimli sablon mevcut.", ErrorCode.CONFLICT));
     }
     return res.status(201).json(ok(result.data));
   } catch (error) {
@@ -97,7 +98,7 @@ userTemplatesRouter.delete("/:templateId", async (req, res, next) => {
     const { templateId } = idParam.parse(req.params);
     const scope = getUserScope(req);
     const deleted = await deleteUserTemplate(scope, templateId);
-    if (!deleted) return res.status(404).json(fail("Sablon bulunamadi."));
+    if (!deleted) return res.status(404).json(fail("Sablon bulunamadi.", ErrorCode.NOT_FOUND));
     return res.json(ok(null));
   } catch (error) {
     return next(error);
@@ -128,12 +129,12 @@ projectFromUserTemplateRouter.post(
       );
       if (!result.ok) {
         if (result.reason === "project_not_found") {
-          return res.status(404).json(fail("Proje bulunamadi."));
+          return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
         }
         if (result.reason === "template_not_found") {
-          return res.status(404).json(fail("Sablon bulunamadi."));
+          return res.status(404).json(fail("Sablon bulunamadi.", ErrorCode.NOT_FOUND));
         }
-        return res.status(409).json(fail("Ayni isimli tablo zaten var."));
+        return res.status(409).json(fail("Ayni isimli tablo zaten var.", ErrorCode.CONFLICT));
       }
       return res.status(201).json(ok(result.data));
     } catch (error) {

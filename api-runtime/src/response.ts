@@ -1,6 +1,8 @@
 export const ok = <T>(data: T) => ({ ok: true as const, data });
-export const fail = (error: string, details?: unknown) => ({
+
+export const fail = (error: string, code?: string, details?: unknown) => ({
   ok: false as const,
   error,
-  details,
+  ...(code ? { code } : {}),
+  ...(details !== undefined ? { details } : {}),
 });

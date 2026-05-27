@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { useApi } from "@/lib/api";
+import { toastApiError } from "@/lib/apiError";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -28,9 +29,15 @@ import {
   LibraryBig,
   Globe2,
   LayoutDashboard,
+  Webhook,
+  Eye,
+  Plug,
+  Users,
+  Puzzle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/i18n/useT";
+import type { MessageKey } from "@/i18n/messages";
 import { TableListSkeleton, DataTableSkeleton } from "@/components/skeletons";
 import { Textarea } from "@/components/ui/textarea";
 import type {
@@ -78,11 +85,8 @@ export function ProjectDetailPage() {
     enabled: !!projectId,
   });
 
-  useEffect(() => {
-    if (tablesQ.data && tablesQ.data.length > 0 && !activeTableId) {
-      setActiveTableId(tablesQ.data[0]!.id);
-    }
-  }, [tablesQ.data, activeTableId]);
+  const fallbackTableId = tablesQ.data?.[0]?.id ?? null;
+  const resolvedTableId = activeTableId ?? fallbackTableId;
 
   const filteredTables = useMemo(() => {
     if (!tablesQ.data) return [] as Table[];
@@ -179,6 +183,41 @@ export function ProjectDetailPage() {
             <LayoutDashboard className="h-3.5 w-3.5" />
             {t("adminPanel.nav")}
           </Link>
+          <Link
+            to={`/projects/${projectId}/webhooks`}
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <Webhook className="h-3.5 w-3.5" />
+            {t("webhooks.nav")}
+          </Link>
+          <Link
+            to={`/projects/${projectId}/views`}
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {t("views.nav")}
+          </Link>
+          <Link
+            to={`/projects/${projectId}/external`}
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <Plug className="h-3.5 w-3.5" />
+            {t("external.nav")}
+          </Link>
+          <Link
+            to={`/projects/${projectId}/members`}
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <Users className="h-3.5 w-3.5" />
+            {t("members.nav")}
+          </Link>
+          <Link
+            to={`/projects/${projectId}/plugins`}
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <Puzzle className="h-3.5 w-3.5" />
+            {t("plugins.nav")}
+          </Link>
         </div>
         <div className="mb-2 flex items-center justify-between px-1">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">
@@ -244,7 +283,7 @@ export function ProjectDetailPage() {
               key={tbl.id}
               onClick={() => setActiveTableId(tbl.id)}
               className={`group flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition ${
-                activeTableId === tbl.id
+                resolvedTableId === tbl.id
                   ? "bg-accent font-medium"
                   : "hover:bg-accent"
               }`}
@@ -271,15 +310,15 @@ export function ProjectDetailPage() {
       </div>
 
       <div className="flex-1 overflow-auto p-6">
-        {!activeTableId && (
+        {!resolvedTableId && (
           <Card className="flex flex-col items-center gap-3 p-12 text-center">
             <Table2 className="h-10 w-10 text-muted-foreground" />
             <p className="font-medium">{t("projectDetail.emptyState")}</p>
           </Card>
         )}
 
-        {activeTableId && (
-          <TableEditor projectId={projectId} tableId={activeTableId} />
+        {resolvedTableId && (
+          <TableEditor projectId={projectId} tableId={resolvedTableId} />
         )}
       </div>
 
@@ -338,6 +377,7 @@ export function ProjectDetailPage() {
       />
 
       <ApplyUserTemplateDialog
+        key={String(userTemplatesOpen)}
         open={userTemplatesOpen}
         projectId={projectId}
         onClose={() => setUserTemplatesOpen(false)}
@@ -373,20 +413,10 @@ function ApplyUserTemplateDialog({
     enabled: open,
   });
 
-  useEffect(() => {
-    if (!open) {
-      setSelectedId(null);
-      setName("");
-    }
-  }, [open]);
+  const firstTemplateId = templatesQ.data?.[0]?.id ?? null;
+  const resolvedId = selectedId ?? firstTemplateId;
 
-  useEffect(() => {
-    if (open && templatesQ.data && templatesQ.data.length > 0 && !selectedId) {
-      setSelectedId(templatesQ.data[0]!.id);
-    }
-  }, [open, templatesQ.data, selectedId]);
-
-  const selected = templatesQ.data?.find((t) => t.id === selectedId) ?? null;
+  const selected = templatesQ.data?.find((t) => t.id === resolvedId) ?? null;
 
   const applyMut = useMutation({
     mutationFn: (input: { templateId: string; name: string }) =>
@@ -445,7 +475,7 @@ function ApplyUserTemplateDialog({
         {templatesQ.data && templatesQ.data.length > 0 && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {templatesQ.data.map((tpl) => {
-              const active = tpl.id === selectedId;
+              const active = tpl.id === resolvedId;
               return (
                 <div
                   key={tpl.id}
@@ -1075,6 +1105,8 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
       {editingColumn && (
         <EditColumnDialog
           column={editingColumn}
+          projectId={projectId}
+          tableId={tableId}
           onClose={() => setEditingColumn(null)}
           onSave={(patch) =>
             updateCol.mutateAsync({ columnId: editingColumn.id, patch })
@@ -1101,6 +1133,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
       />
 
       <SaveAsTemplateDialog
+        key={String(saveTplOpen)}
         open={saveTplOpen}
         projectId={projectId}
         tableId={tableId}
@@ -1127,15 +1160,8 @@ function SaveAsTemplateDialog({
   const t = useT();
   const api = useApi();
   const qc = useQueryClient();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => tableName);
   const [description, setDescription] = useState("");
-
-  useEffect(() => {
-    if (open) {
-      setName(tableName);
-      setDescription("");
-    }
-  }, [open, tableName]);
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -1273,6 +1299,8 @@ function EditColumnDialog({
   onSave,
   submitting,
   error,
+  projectId,
+  tableId,
 }: {
   column: Column;
   onClose: () => void;
@@ -1287,8 +1315,12 @@ function EditColumnDialog({
   }>) => Promise<unknown>;
   submitting: boolean;
   error: string | null;
+  projectId: string;
+  tableId: string;
 }) {
   const t = useT();
+  const api = useApi();
+  const qc = useQueryClient();
   const [form, setForm] = useState({
     name: column.name,
     type: column.type as CanonicalType | string,
@@ -1298,6 +1330,48 @@ function EditColumnDialog({
     defaultValue: column.defaultValue ?? "",
     sortOrder: column.sortOrder,
   });
+
+  const { data: validations } = useQuery({
+    queryKey: ["validations", projectId, tableId, column.id],
+    queryFn: () => api.validations.list(projectId, tableId, column.id),
+  });
+
+  const addValidation = useMutation({
+    mutationFn: (input: { ruleType: string; ruleValue: string; errorMessage?: string }) =>
+      api.validations.create(projectId, tableId, column.id, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["validations", projectId, tableId, column.id] });
+      toast.success(t("projectDetail.validation.toast.added"));
+    },
+    onError: (err) => toastApiError(err, t),
+  });
+
+  const deleteValidation = useMutation({
+    mutationFn: (validationId: string) =>
+      api.validations.delete(projectId, tableId, column.id, validationId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["validations", projectId, tableId, column.id] });
+      toast.success(t("projectDetail.validation.toast.deleted"));
+    },
+    onError: (err) => toastApiError(err, t),
+  });
+
+  const [newRuleType, setNewRuleType] = useState("regex");
+  const [newRuleValue, setNewRuleValue] = useState("");
+  const [newRuleMessage, setNewRuleMessage] = useState("");
+
+  const handleAddRule = () => {
+    if (!newRuleValue.trim()) return;
+    addValidation.mutate({
+      ruleType: newRuleType,
+      ruleValue: newRuleValue.trim(),
+      errorMessage: newRuleMessage.trim() || undefined,
+    });
+    setNewRuleValue("");
+    setNewRuleMessage("");
+  };
+
+  const RULE_TYPES = ["regex", "min", "max", "enum", "email", "url"];
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1394,7 +1468,79 @@ function EditColumnDialog({
           </div>
         </div>
         {error && <div className="text-sm text-destructive">{error}</div>}
-        <div className="flex justify-end gap-2">
+
+        <details className="mt-4 border-t pt-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t("projectDetail.validationRules")}
+          </summary>
+          <div className="mt-2 space-y-2">
+            {!validations || validations.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t("projectDetail.validation.empty")}</p>
+            ) : (
+              validations.map((v) => (
+                <div key={v.id} className="flex items-center justify-between rounded border p-2 text-xs">
+                  <span>
+                    <strong>{v.ruleType}:</strong> {v.ruleValue}
+                    {v.errorMessage && <span className="ml-1 text-muted-foreground">({v.errorMessage})</span>}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6"
+                    disabled={deleteValidation.isPending}
+                    onClick={() => {
+                      if (confirm(t("projectDetail.validation.deleteConfirm"))) {
+                        deleteValidation.mutate(v.id);
+                      }
+                    }}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </Button>
+                </div>
+              ))
+            )}
+            <div className="flex flex-col gap-1.5 border-t pt-2">
+              <div className="flex gap-1">
+                <select
+                  value={newRuleType}
+                  onChange={(e) => setNewRuleType(e.target.value)}
+                  className="rounded border bg-background px-1.5 py-1 text-xs"
+                >
+                  {RULE_TYPES.map((rt) => (
+                    <option key={rt} value={rt}>
+                      {t(`projectDetail.validation.ruleType.${rt}` as MessageKey)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={newRuleValue}
+                  onChange={(e) => setNewRuleValue(e.target.value)}
+                  placeholder={t("projectDetail.validation.ruleValue")}
+                  className="min-w-0 flex-1 rounded border bg-background px-1.5 py-1 text-xs"
+                />
+              </div>
+              <div className="flex gap-1">
+                <input
+                  value={newRuleMessage}
+                  onChange={(e) => setNewRuleMessage(e.target.value)}
+                  placeholder={t("projectDetail.validation.errorMessage")}
+                  className="min-w-0 flex-1 rounded border bg-background px-1.5 py-1 text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!newRuleValue.trim() || addValidation.isPending}
+                  onClick={handleAddRule}
+                >
+                  {t("projectDetail.validation.add")}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <div className="flex justify-end gap-2 pt-3">
           <Button type="button" variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>

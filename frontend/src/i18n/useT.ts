@@ -13,6 +13,15 @@ function applyVars(template: string, vars?: Vars): string {
   return out;
 }
 
+function lookup(
+  locale: string,
+  key: MessageKey,
+): string | undefined {
+  return MESSAGES[locale as keyof typeof MESSAGES]?.[key]
+    ?? MESSAGES.en?.[key]
+    ?? MESSAGES.tr?.[key];
+}
+
 export function useT() {
   const locale = useLocale((s) => s.locale);
   return useCallback(
@@ -21,8 +30,7 @@ export function useT() {
       varsOrFallback?: Vars | string,
       maybeFallback?: string,
     ): string => {
-      const dict = MESSAGES[locale] ?? MESSAGES.tr;
-      const value = dict[key];
+      const value = lookup(locale, key);
       let vars: Vars | undefined;
       let fallback: string | undefined;
       if (typeof varsOrFallback === "string") {

@@ -25,4 +25,11 @@ export const env = {
   tokenTtlSeconds: intFromEnv("TOKEN_TTL_SECONDS", 60 * 60 * 24 * 30),
   nodeEnv: process.env.NODE_ENV ?? "development",
   logLevel: resolveLogLevel(),
+  // OAuth
+  oauthGoogleClientId: process.env.OAUTH_GOOGLE_CLIENT_ID || "",
+  oauthGoogleClientSecret: process.env.OAUTH_GOOGLE_CLIENT_SECRET || "",
+  oauthGitHubClientId: process.env.OAUTH_GITHUB_CLIENT_ID || "",
+  oauthGitHubClientSecret: process.env.OAUTH_GITHUB_CLIENT_SECRET || "",
+  oauthRedirectBase: process.env.OAUTH_REDIRECT_BASE || "http://127.0.0.1:3000",
+  oauthFrontendRedirect: process.env.OAUTH_FRONTEND_REDIRECT || "",
 };

@@ -1,12 +1,98 @@
+import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
-import path, { basename } from "node:path";
+import path, { basename, join } from "node:path";
 import sqlite3 from "sqlite3";
 import { Database, open } from "sqlite";
 import { env } from "../config/env";
+import { logger } from "../shared/logger";
+import { dbQueryDuration, dbQueriesTotal } from "../modules/metrics/metrics.service";
 
 let db: Database | null = null;
 
 const MIGRATIONS_DIR = path.join(__dirname, "migrations");
+
+const instrumentDb = (database: Database): Database => {
+  const measure = <A extends unknown[], R>(operation: string, fn: (...args: A) => R): ((...args: A) => R) => {
+    return (...args: A): R => {
+      const start = Date.now();
+      try {
+        const result = fn(...args);
+        if (result instanceof Promise) {
+          return result.finally(() => {
+            dbQueryDuration.observe({ operation }, (Date.now() - start) / 1000);
+            dbQueriesTotal.inc({ operation });
+          }) as R;
+        }
+        dbQueryDuration.observe({ operation }, (Date.now() - start) / 1000);
+        dbQueriesTotal.inc({ operation });
+        return result;
+      } catch (err) {
+        dbQueryDuration.observe({ operation }, (Date.now() - start) / 1000);
+        dbQueriesTotal.inc({ operation });
+        throw err;
+      }
+    };
+  };
+
+  database.get = measure("get", database.get.bind(database));
+  database.all = measure("all", database.all.bind(database)) as typeof database.all;
+  database.run = measure("run", database.run.bind(database));
+  database.exec = measure("exec", database.exec.bind(database));
+  return database;
+};
+
+const checksum = (content: string): string => {
+  return createHash("sha256").update(content, "utf8").digest("hex");
+};
+
+const ensureChecksumColumns = async (database: Database) => {
+  const cols = await database.all<{ name: string }[]>(
+    "PRAGMA table_info(schema_migrations)",
+  );
+  const names = cols.map((c) => c.name);
+  if (!names.includes("checksum")) {
+    await database.exec("ALTER TABLE schema_migrations ADD COLUMN checksum TEXT");
+  }
+  if (!names.includes("duration_ms")) {
+    await database.exec("ALTER TABLE schema_migrations ADD COLUMN duration_ms INTEGER");
+  }
+};
+
+const backfillChecksums = async (database: Database) => {
+  const rows = await database.all<{ name: string; checksum: string | null }[]>(
+    "SELECT name, checksum FROM schema_migrations WHERE checksum IS NULL",
+  );
+  for (const row of rows) {
+    try {
+      const content = await readFile(join(MIGRATIONS_DIR, row.name), "utf8");
+      const chk = checksum(content);
+      await database.run(
+        "UPDATE schema_migrations SET checksum = ? WHERE name = ?",
+        chk,
+        row.name,
+      );
+    } catch {
+      // migration dosyasi silinmis olabilir; checksum bos kalir
+    }
+  }
+};
+
+const verifyChecksums = async (database: Database) => {
+  const rows = await database.all<{ name: string; checksum: string | null }[]>(
+    "SELECT name, checksum FROM schema_migrations WHERE checksum IS NOT NULL",
+  );
+  for (const row of rows) {
+    try {
+      const content = await readFile(join(MIGRATIONS_DIR, row.name), "utf8");
+      const chk = checksum(content);
+      if (chk !== row.checksum) {
+        logger.warn({ migration: row.name }, "Migration dosyasi degismis! Checksum uyusmazligi.");
+      }
+    } catch {
+      // dosya silinmis olabilir
+    }
+  }
+};
 
 const runMigrations = async (database: Database) => {
   await database.exec(`
@@ -17,8 +103,12 @@ const runMigrations = async (database: Database) => {
     );
   `);
 
+  await ensureChecksumColumns(database);
+  await backfillChecksums(database);
+  await verifyChecksums(database);
+
   const files = (await readdir(MIGRATIONS_DIR))
-    .filter((file) => file.endsWith(".sql"))
+    .filter((file) => file.endsWith(".sql") && !file.endsWith(".down.sql"))
     .sort();
 
   for (const file of files) {
@@ -31,19 +121,58 @@ const runMigrations = async (database: Database) => {
     }
 
     const sql = await readFile(path.join(MIGRATIONS_DIR, file), "utf8");
+    const chk = checksum(sql);
+    const start = Date.now();
+
     await database.exec("BEGIN TRANSACTION;");
     try {
       await database.exec(sql);
+      const duration = Date.now() - start;
       await database.run(
-        "INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)",
+        "INSERT INTO schema_migrations (name, applied_at, checksum, duration_ms) VALUES (?, ?, ?, ?)",
         file,
         new Date().toISOString(),
+        chk,
+        duration,
       );
       await database.exec("COMMIT;");
+      logger.info({ migration: file, duration_ms: duration }, "Migration uygulandi");
     } catch (error) {
       await database.exec("ROLLBACK;");
       throw new Error(`Migration failed (${basename(file)}): ${(error as Error).message}`);
     }
+  }
+};
+
+export const rollbackMigration = async (name: string) => {
+  const db = await getDb();
+  const row = await db.get<{ name: string }>(
+    "SELECT name FROM schema_migrations WHERE name = ?",
+    name,
+  );
+  if (!row) {
+    throw new Error(`Migration '${name}' bulunamadi veya henuz uygulanmamis.`);
+  }
+
+  const downFile = name.replace(/\.sql$/i, ".down.sql");
+  const downPath = join(MIGRATIONS_DIR, downFile);
+  try {
+    const sql = await readFile(downPath, "utf8");
+    await db.exec("BEGIN TRANSACTION;");
+    try {
+      await db.exec(sql);
+      await db.run("DELETE FROM schema_migrations WHERE name = ?", name);
+      await db.exec("COMMIT;");
+      logger.info({ migration: name }, "Migration geri alindi");
+    } catch (error) {
+      await db.exec("ROLLBACK;");
+      throw new Error(`Rollback failed (${downFile}): ${(error as Error).message}`);
+    }
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(`Rollback dosyasi bulunamadi: ${downFile}`);
+    }
+    throw err;
   }
 };
 
@@ -61,8 +190,13 @@ export const getDb = async (): Promise<Database> => {
   });
 
   await db.exec("PRAGMA foreign_keys = ON;");
+  await db.exec("PRAGMA journal_mode = WAL;");
+  await db.exec("PRAGMA cache_size = -8000;");
+  await db.exec("PRAGMA busy_timeout = 5000;");
 
   await runMigrations(db);
+
+  instrumentDb(db);
 
   return db;
 };

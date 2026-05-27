@@ -12,6 +12,7 @@ import {
 import { verifyPassword } from "./passwords";
 import type { RuntimeContext } from "./context";
 import { fail } from "./response";
+import { ErrorCode } from "./errors";
 
 export const resolveProject = async (
   req: Request,
@@ -20,11 +21,11 @@ export const resolveProject = async (
 ) => {
   const raw = req.params.projectSlug;
   const slug = Array.isArray(raw) ? raw[0] : raw;
-  if (!slug) return res.status(404).json(fail("Proje bulunamadi."));
+  if (!slug) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
   const project = await getRuntimeSchemaBySlug(slug);
-  if (!project) return res.status(404).json(fail("Proje bulunamadi."));
+  if (!project) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
   if (!project.enabled) {
-    return res.status(503).json(fail("API yayinda degil."));
+    return res.status(503).json(fail("API yayinda degil.", ErrorCode.UNAVAILABLE));
   }
   const context: RuntimeContext = {
     project,
@@ -123,7 +124,20 @@ export const authenticate = async (
 
 export const requireAuth = (req: Request, res: Response, next: NextFunction) => {
   if (!req.runtime?.actor) {
-    return res.status(401).json(fail("Yetkisiz."));
+    return res.status(401).json(fail("Yetkisiz.", ErrorCode.UNAUTHORIZED));
   }
   return next();
+};
+
+declare global {
+  namespace Express {
+    interface Request {
+      apiVersion?: string | undefined;
+    }
+  }
+}
+
+export const versionMiddleware = (req: Request, _res: Response, next: NextFunction) => {
+  req.apiVersion = req.header("Accept-Version") || req.header("X-API-Version") || undefined;
+  next();
 };

@@ -60,18 +60,19 @@ const ACTION_BY_METHOD: Record<string, string> = {
 export const auditMiddleware = (req: Request, res: Response, next: NextFunction) => {
   const method = req.method.toUpperCase();
   if (!ACTION_BY_METHOD[method]) return next();
-  if (req.path === "/health" || req.path.startsWith("/api/docs")) return next();
+  const pathname = req.path; // capture before Express 5 sub-routers modify req.url
+  if (pathname === "/health" || pathname.startsWith("/api/docs")) return next();
 
   res.on("finish", () => {
     if (res.statusCode >= 400) return;
-    if (method === "GET" && !req.path.endsWith("/export/sql")
-      && !req.path.endsWith("/export/json") && !req.path.endsWith("/export/csv")) {
+    if (method === "GET" && !pathname.endsWith("/export/sql")
+      && !pathname.endsWith("/export/json") && !pathname.endsWith("/export/csv")) {
       return;
     }
 
     const action = ACTION_BY_METHOD[method] ?? "other";
-    const matched = matchResource(req.path);
-    const ip = (req.ip ?? req.socket.remoteAddress ?? null) as string | null;
+    const matched = matchResource(pathname);
+    const ip = req.ip ?? req.socket.remoteAddress ?? null;
 
     void recordAudit({
       userId: req.user?.id ?? null,
@@ -80,7 +81,10 @@ export const auditMiddleware = (req: Request, res: Response, next: NextFunction)
       resource: matched.resource,
       resourceId: matched.resourceId,
       ip,
-      metadata: { method, path: req.path, status: res.statusCode },
+      metadata: { method, path: pathname, status: res.statusCode },
+      changes: (res.locals as Record<string, unknown>).changes as
+        | Array<{ field: string; from: unknown; to: unknown }>
+        | undefined,
     });
   });
 

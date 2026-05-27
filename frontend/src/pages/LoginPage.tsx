@@ -1,17 +1,25 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate, Link } from "react-router-dom";
+import { Client } from "@dbcreate/client";
 import { useApi } from "@/lib/api";
 import { useAuth } from "@/store/auth";
+import { useSettings } from "@/store/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useT } from "@/i18n/useT";
+import type { MessageKey } from "@/i18n/messages";
 
 type FormValues = { email: string; password: string };
+
+const OAUTH_BUTTONS: Record<string, string> = {
+  google: "auth.oauth.google",
+  github: "auth.oauth.github",
+};
 
 export function LoginPage() {
   const api = useApi();
@@ -19,6 +27,28 @@ export function LoginPage() {
   const navigate = useNavigate();
   const t = useT();
   const [error, setError] = useState<string | null>(null);
+  const [oauthProviders, setOauthProviders] = useState<string[]>([]);
+  const [oauthRedirecting, setOauthRedirecting] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const token = params.get("token");
+    const expiresAt = params.get("expiresAt");
+    if (token && expiresAt) {
+      const baseUrl = useSettings.getState().baseUrl;
+      const client = new Client({ baseUrl, apiKey: "" });
+      client.setToken(token);
+      client.auth.me().then(({ user }) => {
+        setSession({ token, user, expiresAt });
+        const next = params.get("next") || "/projects";
+        navigate(next, { replace: true });
+      });
+    }
+  }, [navigate, setSession]);
+
+  useEffect(() => {
+    api.auth.oauthProviders().then((r) => setOauthProviders(r.providers)).catch(() => {});
+  }, [api]);
 
   const schema = useMemo(
     () =>
@@ -79,6 +109,32 @@ export function LoginPage() {
             <Button type="submit" className="w-full" disabled={isSubmitting}>
               {isSubmitting ? t("auth.login.submitting") : t("auth.login.submit")}
             </Button>
+            {oauthProviders.length > 0 && (
+              <div className="flex w-full items-center gap-2 py-1">
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-xs text-muted-foreground">{t("auth.oauth.separator")}</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            )}
+            {oauthProviders.map((provider) => {
+              const label = OAUTH_BUTTONS[provider] || provider;
+              const redirecting = oauthRedirecting === provider;
+              return (
+                <Button
+                  key={provider}
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={redirecting}
+                  onClick={() => {
+                    setOauthRedirecting(provider);
+                    window.location.href = api.auth.oauthUrl(provider);
+                  }}
+                >
+                  {redirecting ? t("auth.oauth.redirecting") : t(label as MessageKey)}
+                </Button>
+              );
+            })}
             <div className="flex w-full justify-between text-xs text-muted-foreground">
               <Link to="/register" className="hover:underline">
                 {t("auth.login.createAccount")}
