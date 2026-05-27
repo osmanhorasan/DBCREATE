@@ -1,15 +1,13 @@
 import { Page } from "@playwright/test";
-
-const API_BASE = "http://127.0.0.1:3000";
-const API_KEY = "test-e2e-key";
+import { E2E_API_BASE, E2E_API_KEY } from "./constants";
 
 export async function registerUser(
   page: Page,
   email: string,
   password: string,
 ) {
-  const res = await page.request.post(`${API_BASE}/api/auth/register`, {
-    headers: { "x-api-key": API_KEY, "content-type": "application/json" },
+  const res = await page.request.post(`${E2E_API_BASE}/api/auth/register`, {
+    headers: { "x-api-key": E2E_API_KEY, "content-type": "application/json" },
     data: { email, password },
   });
   const body = await res.json();
@@ -19,11 +17,11 @@ export async function registerUser(
   // Set localStorage so the frontend is authenticated
   await page.goto("/");
   await page.evaluate(
-    ({ token, user }) => {
+    ({ baseUrl, apiKey, token, user }) => {
       localStorage.setItem(
         "dbcreate.settings",
         JSON.stringify({
-          state: { baseUrl: "http://127.0.0.1:3000", apiKey: "test-e2e-key" },
+          state: { baseUrl, apiKey },
           version: 0,
         }),
       );
@@ -43,10 +41,10 @@ export async function registerUser(
         }),
       );
     },
-    { token, user },
+    { baseUrl: E2E_API_BASE, apiKey: E2E_API_KEY, token, user },
   );
 
-  return { apiKey: API_KEY, baseUrl: API_BASE, token, user };
+  return { apiKey: E2E_API_KEY, baseUrl: E2E_API_BASE, token, user };
 }
 
 export async function createProjectViaApi(
@@ -59,9 +57,9 @@ export async function createProjectViaApi(
     return JSON.parse(raw).state?.token ?? null;
   });
 
-  const res = await page.request.post(`${API_BASE}/api/projects`, {
+  const res = await page.request.post(`${E2E_API_BASE}/api/projects`, {
     headers: {
-      "x-api-key": API_KEY,
+      "x-api-key": E2E_API_KEY,
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
     },

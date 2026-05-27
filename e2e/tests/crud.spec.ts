@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { E2E_API_BASE, E2E_API_KEY } from "../constants";
 import { registerUser, createProjectViaApi } from "../helpers";
 
 function uniqueEmail(): string {
@@ -62,14 +63,14 @@ test.describe("Project CRUD flow", () => {
     expect(token).toBeTruthy();
 
     const headers = {
-      "x-api-key": "test-e2e-key",
+      "x-api-key": E2E_API_KEY,
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
     };
 
     // Create a table via API
     const tableRes = await page.request.post(
-      `http://127.0.0.1:3000/api/projects/${projectId}/tables`,
+      `${E2E_API_BASE}/api/projects/${projectId}/tables`,
       { headers, data: { name: "contacts" } },
     );
     const tableBody = await tableRes.json();
@@ -79,7 +80,7 @@ test.describe("Project CRUD flow", () => {
     // Add columns via API (use correct column types from backend schema: string, int, bool, etc.)
     for (const [colName, colType] of [["name", "string"], ["email", "string"], ["age", "int"]] as const) {
       const colRes = await page.request.post(
-        `http://127.0.0.1:3000/api/projects/${projectId}/tables/${tableId}/columns`,
+        `${E2E_API_BASE}/api/projects/${projectId}/tables/${tableId}/columns`,
         { headers, data: { name: colName, type: colType } },
       );
       expect(colRes.ok()).toBe(true);
@@ -87,7 +88,7 @@ test.describe("Project CRUD flow", () => {
 
     // Create a row via API
     const rowRes = await page.request.post(
-      `http://127.0.0.1:3000/api/projects/${projectId}/tables/${tableId}/rows`,
+      `${E2E_API_BASE}/api/projects/${projectId}/tables/${tableId}/rows`,
       { headers, data: { data: { name: "Alice", email: "alice@test.com", age: 30 } } },
     );
     const rowBody = await rowRes.json();
@@ -95,7 +96,7 @@ test.describe("Project CRUD flow", () => {
 
     // List rows via API
     const listRes = await page.request.get(
-      `http://127.0.0.1:3000/api/projects/${projectId}/tables/${tableId}/rows?limit=50`,
+      `${E2E_API_BASE}/api/projects/${projectId}/tables/${tableId}/rows?limit=50`,
       { headers },
     );
     const listBody = await listRes.json();

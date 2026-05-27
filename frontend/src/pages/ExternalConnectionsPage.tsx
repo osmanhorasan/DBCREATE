@@ -259,7 +259,17 @@ export function ExternalConnectionsPage() {
                       try {
                         const res = await api.external.importTables(projectId!, conn.id);
                         if (res.ok) {
-                          toast.success(t("external.import.success", { tables: res.tablesImported, rows: res.rowsImported }));
+                          if (res.rowsImported > 0) {
+                            toast.success(t("external.import.success", { tables: res.tablesImported, rows: res.rowsImported }));
+                          } else if (res.tablesImported > 0) {
+                            toast.warning(t("external.import.noRows", { tables: res.tablesImported }));
+                          }
+                          if (res.errors.length > 0) {
+                            toast.error(t("external.import.partialErrors"), {
+                              description: res.errors.slice(0, 8).join("\n"),
+                              duration: 12_000,
+                            });
+                          }
                         } else {
                           toast.error(t("external.import.error"));
                           res.errors.forEach((e) => toast.error(e));

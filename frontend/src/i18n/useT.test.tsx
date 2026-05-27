@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useT } from "./useT";
 import { useLocale } from "@/store/locale";
+import type { MessageKey } from "./messages";
 
 describe("useT()", () => {
   it("returns Turkish translation for a known key by default", () => {
@@ -32,7 +33,7 @@ describe("useT()", () => {
     act(() => useLocale.getState().setLocale("de"));
     const { result } = renderHook(() => useT());
     // adminPanel.codegen.title is not in DE dictionary → falls back to EN
-    const label = result.current("adminPanel.codegen.title" as any);
+    const label = result.current("adminPanel.codegen.title" as MessageKey);
     expect(label).toBeTruthy();
   });
 

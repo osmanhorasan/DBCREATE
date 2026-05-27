@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { E2E_API_KEY, E2E_API_PORT } from "./constants";
 
 export default defineConfig({
   testDir: "./tests",
@@ -28,11 +29,12 @@ export default defineConfig({
       command: process.env.CI
         ? "node dist/server.js"
         : "npm run dev:backend",
-      port: 3000,
+      port: E2E_API_PORT,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
       env: {
-        API_KEY: "test-e2e-key",
+        PORT: String(E2E_API_PORT),
+        API_KEY: E2E_API_KEY,
         SQLITE_PATH: "./data/e2e.db",
         LOG_LEVEL: "silent",
       },

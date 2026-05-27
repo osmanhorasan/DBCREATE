@@ -36,6 +36,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n/useT";
 
@@ -181,22 +182,20 @@ export function AdminPanelPage() {
     : null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold">
-            {t("adminPanel.page.title")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {t("adminPanel.page.subtitle")}
-          </p>
-        </div>
-        <Link
-          to={`/projects/${projectId}`}
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" /> {t("common.back")}
-        </Link>
+    <div className="space-y-6 p-6">
+      <Link
+        to={`/projects/${projectId}`}
+        className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-3 w-3" />
+        {t("snapshots.back")}
+      </Link>
+
+      <div className="mb-4">
+        <h2 className="text-xl font-semibold">{t("adminPanel.page.title")}</h2>
+        <p className="text-xs text-muted-foreground">
+          {t("adminPanel.page.subtitle")}
+        </p>
       </div>
 
       <Card>
@@ -223,7 +222,7 @@ export function AdminPanelPage() {
           <CardDescription>{t("adminPanel.status.description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label>{t("adminPanel.fields.title")}</Label>
               <Input
@@ -238,13 +237,15 @@ export function AdminPanelPage() {
                 onChange={(e) => handleConfigChange("slug", e.target.value)}
               />
             </div>
-            <div className="space-y-1 md:col-span-2">
-              <Label>{t("adminPanel.fields.description")}</Label>
-              <Input
-                value={description}
-                onChange={(e) => handleConfigChange("description", e.target.value)}
-              />
-            </div>
+          </div>
+          <div className="space-y-1">
+            <Label>{t("adminPanel.fields.description")}</Label>
+            <Textarea
+              value={description}
+              onChange={(e) => handleConfigChange("description", e.target.value)}
+              rows={3}
+              placeholder={t("adminPanel.fields.descriptionPlaceholder")}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -307,7 +308,7 @@ export function AdminPanelPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {resources.length === 0 ? (
-            <div className="text-sm text-muted-foreground">
+            <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
               {t("adminPanel.resources.empty")}
             </div>
           ) : (

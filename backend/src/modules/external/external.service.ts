@@ -3,8 +3,26 @@ import { getDb } from "../../db/sqlite";
 import type { ExternalConnectionRow, ExternalConnectionOutput, IntrospectedTable } from "./external.schema";
 import { mapConnection } from "./external.schema";
 import { createDriver } from "./external.drivers";
+import { normalizeRowsForImport } from "./external-import.util";
 import { bulkInsertRows } from "../data/data.service";
 import { createTable, createColumn } from "../schema/schema.service";
+
+const resolveProjectTableId = async (
+  projectId: string,
+  tableName: string,
+): Promise<string | null> => {
+  const db = await getDb();
+  const existing = await db.get<{ id: string }>(
+    "SELECT id FROM tables_meta WHERE project_id = ? AND name = ?",
+    projectId,
+    tableName,
+  );
+  if (existing) return existing.id;
+
+  const created = await createTable(projectId, tableName);
+  if (!created.ok) return null;
+  return created.data.id;
+};
 
 export const listConnections = async (projectId: string): Promise<ExternalConnectionOutput[]> => {
   const db = await getDb();
@@ -203,12 +221,11 @@ export const importFromExternal = async (
 
   for (const table of tables) {
     try {
-      const tableResult = await createTable(projectId, table.name);
-      if (!tableResult.ok) {
+      const dbTableId = await resolveProjectTableId(projectId, table.name);
+      if (!dbTableId) {
         errors.push(`Tablo olusturulamadi: ${table.name}`);
         continue;
       }
-      const dbTableId = tableResult.data.id;
 
       for (const col of table.columns) {
         try {
@@ -221,7 +238,10 @@ export const importFromExternal = async (
             defaultValue: col.defaultValue ?? undefined,
           });
         } catch (colErr) {
-          errors.push(`Kolon olusturulamadi: ${table.name}.${col.name}: ${colErr instanceof Error ? colErr.message : String(colErr)}`);
+          const msg = colErr instanceof Error ? colErr.message : String(colErr);
+          if (!/unique|UNIQUE/i.test(msg)) {
+            errors.push(`Kolon olusturulamadi: ${table.name}.${col.name}: ${msg}`);
+          }
         }
       }
 
@@ -233,8 +253,10 @@ export const importFromExternal = async (
         continue;
       }
 
-      if (rows.length > 0) {
-        const insertResult = await bulkInsertRows(projectId, dbTableId, rows, true);
+      const normalizedRows = normalizeRowsForImport(rows, table.columns);
+
+      if (normalizedRows.length > 0) {
+        const insertResult = await bulkInsertRows(projectId, dbTableId, normalizedRows, true);
         if (insertResult.ok) {
           rowsImported += insertResult.inserted.length;
           for (const f of insertResult.failed) {

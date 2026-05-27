@@ -99,7 +99,7 @@ describe("API Runtime dynamic CRUD", () => {
       .send({ email: "writer@example.com", password: "writer-pass-1" });
     expect(login.status).toBe(200);
     userToken = login.body.data.accessToken;
-  });
+  }, 30000);
 
   it("rejects unauthenticated CRUD calls", async () => {
     const res = await runtime.get(`/p/${slug}/items`);

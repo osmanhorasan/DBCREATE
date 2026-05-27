@@ -609,6 +609,8 @@ export function RowsPage() {
 
   const tableData = rowsQ.data?.data ?? EMPTY_ROWS;
 
+  // TanStack table hooks are not yet React Compiler compatible.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const tbl = useReactTable({
     data: tableData,
     columns: tanstackColumns,
@@ -929,6 +931,8 @@ function DataTableBody({
   const useVirtual = tableRows.length > VIRTUAL_THRESHOLD;
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  // TanStack virtualizer hook is intentionally used outside compiler memoization.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: useVirtual ? tableRows.length : 0,
     getScrollElement: () => scrollRef.current,

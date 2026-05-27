@@ -508,7 +508,7 @@ const tr = {
   "external.nav": "Harici Bağlantılar",
   "external.back": "Tablolara dön",
   "external.title": "Harici Bağlantılar",
-  "external.subtitle": "PostgreSQL, MySQL veya SQLite veritabanlarına bağlan ve şema içe aktar.",
+  "external.subtitle": "PostgreSQL, MySQL veya SQLite veritabanlarına bağlan; tablo şeması ve satırları projeye aktar.",
   "external.empty": "Henüz harici bağlantı tanımlanmamış.",
   "external.create": "Bağlantı ekle",
   "external.edit": "Düzenle",
@@ -543,6 +543,9 @@ const tr = {
   "external.dialog.ssl": "SSL",
   "external.introspect.title": "Tablolar ({count})",
   "external.import.success": "{tables} tablo, {rows} satır içe aktarıldı",
+  "external.import.noRows": "{tables} tablo aktarıldı ancak hiç satır eklenemedi",
+  "external.import.partialErrors": "İçe aktarma uyarıları",
+  "external.import.moreErrors": "+{count} ek hata daha",
   "external.import.error": "İçe aktarma hatası",
 
   "views.nav": "Görünümler",
@@ -875,6 +878,7 @@ const tr = {
   "adminPanel.fields.title": "Başlık",
   "adminPanel.fields.slug": "Slug",
   "adminPanel.fields.description": "Açıklama",
+  "adminPanel.fields.descriptionPlaceholder": "Panel açıklaması (isteğe bağlı)",
   "adminPanel.actions.openPreview": "Önizlemeyi aç",
   "adminPanel.resources.title": "Kaynaklar",
   "adminPanel.resources.description":
@@ -1466,7 +1470,7 @@ const en: Record<MessageKey, string> = {
   "external.nav": "External Connections",
   "external.back": "Back to tables",
   "external.title": "External Connections",
-  "external.subtitle": "Connect to PostgreSQL, MySQL or SQLite databases and import schemas.",
+  "external.subtitle": "Connect to PostgreSQL, MySQL or SQLite databases; import table schemas and row data into your project.",
   "external.empty": "No external connections defined yet.",
   "external.create": "Add connection",
   "external.edit": "Edit",
@@ -1501,6 +1505,9 @@ const en: Record<MessageKey, string> = {
   "external.dialog.ssl": "SSL",
   "external.introspect.title": "Tables ({count})",
   "external.import.success": "{tables} tables, {rows} rows imported",
+  "external.import.noRows": "{tables} tables imported but no rows were inserted",
+  "external.import.partialErrors": "Import warnings",
+  "external.import.moreErrors": "+{count} more errors",
   "external.import.error": "Import error",
 
   "views.nav": "Views",
@@ -1833,6 +1840,7 @@ const en: Record<MessageKey, string> = {
   "adminPanel.fields.title": "Title",
   "adminPanel.fields.slug": "Slug",
   "adminPanel.fields.description": "Description",
+  "adminPanel.fields.descriptionPlaceholder": "Panel description (optional)",
   "adminPanel.actions.openPreview": "Open preview",
   "adminPanel.resources.title": "Resources",
   "adminPanel.resources.description":

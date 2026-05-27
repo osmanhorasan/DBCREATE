@@ -1,5 +1,7 @@
 # Admin Panel Create Planı
 
+> **Uygulama durumu (2026-05):** Faz 0–5 tamamlandı. Dinamik `admin-runtime`, Studio yönetim sayfası (`AdminPanelPage`) ve React/Vite code generator üretimi çalışır durumda. Açık kalan: `admin-runtime` için CI build/test adımı; admin-runtime UI'da `canPerform` ile buton gizleme (yetki şu an api-runtime JWT ile API katmanında).
+
 ## 1. Amaç
 
 DBCreate Studio ile oluşturulan veritabanı şeması ve REST API projesi için,
@@ -570,11 +572,11 @@ admin.config.update
 ### Faz 0: Dokümantasyon ve kararlar
 
 - [x] Bu doküman oluşturuldu.
-- [ ] Runtime mı generator mı önce yapılacak kararı.
-- [ ] Admin panelin Studio backend mi api-runtime mı üzerinden çalışacağı kararı.
-- [ ] İlk auth modeli kararı.
+- [x] Runtime mı generator mı önce yapılacak kararı — **önce dinamik runtime, sonra code generator** (REST API Create ile aynı sıra).
+- [x] Admin panelin Studio backend mi api-runtime mı üzerinden çalışacağı kararı — **Studio backend:** admin config, resource/override CRUD, manifest; **api-runtime:** tablo CRUD + JWT auth (`/p/:slug/...`).
+- [x] İlk auth modeli kararı — **REST API Create kullanıcı/rol JWT'si**; admin-runtime login → api-runtime `auth/login`.
 
-Öneri:
+Öneri (uygulandı):
 
 ```text
 Önce dinamik runtime + Studio backend data endpoint'leri.
@@ -583,13 +585,13 @@ Sonra code generator.
 
 ### Faz 1: Backend admin config
 
-- [ ] `009_admin_runtime.sql` migration.
-- [ ] `backend/src/modules/adminRuntime/` modülü.
-- [ ] Admin project config CRUD.
-- [ ] Resource auto-bootstrap: proje tablolarından default resource üret.
-- [ ] Field override CRUD.
-- [ ] Admin preview URL endpoint.
-- [ ] Backend testleri.
+- [x] `009_admin_runtime.sql` migration.
+- [x] `backend/src/modules/adminRuntime/` modülü.
+- [x] Admin project config CRUD.
+- [x] Resource auto-bootstrap: proje tablolarından default resource üret.
+- [x] Field override CRUD.
+- [x] Admin preview URL endpoint (`GET /api/admin-public/:slug/manifest`).
+- [x] Backend testleri (`backend/tests/admin-runtime-management.test.ts`, 10 test).
 
 Endpoint önerileri:
 
@@ -604,59 +606,59 @@ PATCH  /api/projects/:projectId/admin-panel/resources/:resourceId/fields/:fieldI
 
 ### Faz 2: Admin Core
 
-- [ ] `packages/admin-core/` paketi.
-- [ ] Schema -> resources mapper.
-- [ ] Column type -> field mapper.
-- [ ] Relation -> select config mapper.
-- [ ] Permission -> action guard mapper.
-- [ ] Unit testler.
+- [x] `packages/admin-core/` paketi.
+- [x] Schema -> resources mapper (`buildResourceFields`).
+- [x] Column type -> field mapper (`inferInputType`).
+- [x] Relation -> select config mapper.
+- [x] Permission -> action guard mapper (`canPerform`).
+- [x] Unit testler (14/14 vitest).
 
 ### Faz 3: admin-runtime uygulaması
 
-- [ ] `admin-runtime/` React/Vite app.
-- [ ] `/a/:projectSlug/login`
-- [ ] `/a/:projectSlug`
-- [ ] Resource list page.
-- [ ] Create/edit form page.
-- [ ] Relation select/autocomplete.
-- [ ] Permission-aware buttons.
-- [ ] Dashboard.
-- [ ] Build script + root scripts.
+- [x] `admin-runtime/` React/Vite app.
+- [x] `/a/:projectSlug/login`
+- [x] `/a/:projectSlug` (dashboard)
+- [x] Resource list page.
+- [x] Create/edit form page.
+- [x] Relation select/autocomplete (hedef tablodan ilk 200 satır + etiket kolonu).
+- [~] Permission-aware buttons — yetki **api-runtime** tarafında; `admin-core` `canPerform` henüz admin-runtime UI'a bağlı değil.
+- [x] Dashboard.
+- [x] Build script + root scripts (`build:admin-runtime`, `dev:admin-runtime`).
 - [ ] CI'a admin-runtime build/test ekleme.
 
 ### Faz 4: Studio yönetim ekranı
 
-- [ ] Frontend rota: `/projects/:projectId/admin-panel`
-- [ ] ProjectDetail sol menü linki.
-- [ ] Admin status card.
-- [ ] Resources table.
-- [ ] Field override editor.
-- [ ] Preview link.
-- [ ] i18n TR/EN.
-- [ ] SDK namespace.
+- [x] Frontend rota: `/projects/:projectId/admin-panel`
+- [x] ProjectDetail sol menü linki.
+- [x] Admin status card.
+- [x] Resources table.
+- [x] Field override editor.
+- [x] Preview link (port 3200).
+- [x] i18n TR/EN.
+- [x] SDK namespace (`client.adminPanel`).
 
 ### Faz 5: Admin Panel Code Generator
 
-- [ ] `backend/src/modules/adminCodegen/`
-- [ ] React/Vite admin panel scaffold.
-- [ ] Generated SDK client.
-- [ ] Auth screen.
-- [ ] Resource pages generated from schema.
-- [ ] ZIP download endpoint.
-- [ ] Quality gate: generated admin `npm install && npm run build`.
+- [x] `backend/src/modules/adminCodegen/`
+- [x] React/Vite admin panel scaffold (27 dosya).
+- [x] Generated SDK client (`studioClient` + `runtimeClient`).
+- [x] Auth screen.
+- [x] Resource pages generated from schema.
+- [x] ZIP download endpoint (`GET .../admin-panel/codegen?format=zip`).
+- [x] Quality gate: `backend/scripts/admin-codegen-quality-gate.ts` + `backend/tests/admin-codegen.test.ts` (6 test).
 
 ---
 
 ## 13. Öncelik ve Tahmini Süre
 
-| Faz | İş | Tahmin | Öncelik |
-| --- | -- | ------ | ------- |
-| 0 | Doküman + kararlar | tamamlandı | yüksek |
-| 1 | Backend admin config | 1.5 gün | çok yüksek |
-| 2 | admin-core | 1 gün | yüksek |
-| 3 | admin-runtime MVP | 3-4 gün | çok yüksek |
-| 4 | Studio yönetim ekranı | 2 gün | yüksek |
-| 5 | Code generator | 3-4 gün | orta |
+| Faz | İş | Tahmin | Durum |
+| --- | -- | ------ | ----- |
+| 0 | Doküman + kararlar | — | tamamlandı |
+| 1 | Backend admin config | 1.5 gün | tamamlandı |
+| 2 | admin-core | 1 gün | tamamlandı |
+| 3 | admin-runtime MVP | 3-4 gün | tamamlandı (CI adımı hariç) |
+| 4 | Studio yönetim ekranı | 2 gün | tamamlandı |
+| 5 | Code generator | 3-4 gün | tamamlandı |
 
 Toplam MVP:
 
@@ -684,13 +686,13 @@ Yaklaşık 11-13 gün
 - Relation select.
 - Basit dashboard.
 - Studio içinden preview link.
-- Yetkiye göre create/update/delete butonlarını gizleme.
-- Audit event.
+- Yetkiye göre create/update/delete butonlarını gizleme — kısmen (API/JWT); UI buton gizleme henüz yok.
+- Audit event — api-runtime audit (REST API Create ile paylaşımlı).
 - Testler.
 
 İlk sürümde olmayabilir:
 
-- Generated admin ZIP.
+- ~~Generated admin ZIP~~ (Faz 5 ile eklendi).
 - Dashboard widget builder.
 - Inline relation create.
 - Advanced theme builder.
@@ -715,13 +717,15 @@ Yaklaşık 11-13 gün
 
 ## 16. Net Öneri
 
-Bu proje için en doğru sıra:
+Bu proje için en doğru sıra (uygulandı — 2026-05):
 
-1. **Backend admin config + migration**
-2. **admin-core**
-3. **admin-runtime MVP**
-4. **Studio içinden Admin Panel yönetim sayfası**
-5. **Code generator**
+1. **Backend admin config + migration** — tamam
+2. **admin-core** — tamam
+3. **admin-runtime MVP** — tamam
+4. **Studio içinden Admin Panel yönetim sayfası** — tamam
+5. **Code generator** — tamam
+
+Sonraki iyileştirmeler: CI'ya `admin-runtime` eklemek, `canPerform` ile UI buton gizleme.
 
 REST API Create'de yaptığımız modele benzer ilerleyelim:
 

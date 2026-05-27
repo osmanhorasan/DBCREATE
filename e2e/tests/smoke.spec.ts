@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { E2E_API_BASE } from "../constants";
 
 test.describe("Smoke tests", () => {
   test("home page loads without errors", async ({ page }) => {
@@ -29,7 +30,7 @@ test.describe("Smoke tests", () => {
   });
 
   test("backend health endpoint is reachable", async ({ page }) => {
-    const res = await page.request.get("http://127.0.0.1:3000/health");
+    const res = await page.request.get(`${E2E_API_BASE}/health`);
     expect(res.ok()).toBe(true);
     const body = await res.json();
     expect(body.ok).toBe(true);

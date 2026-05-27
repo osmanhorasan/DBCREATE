@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { E2E_API_BASE, E2E_API_KEY } from "../constants";
 import { registerUser, createProjectViaApi } from "../helpers";
 
 test.describe("Auth flow", () => {
@@ -10,13 +11,14 @@ test.describe("Auth flow", () => {
 
     // Set correct settings and English locale before navigating
     await page.goto("/");
-    await page.evaluate(() => {
+    await page.evaluate(
+      ({ baseUrl, apiKey }) => {
       localStorage.setItem(
         "dbcreate.settings",
         JSON.stringify({
           state: {
-            baseUrl: "http://127.0.0.1:3000",
-            apiKey: "test-e2e-key",
+            baseUrl,
+            apiKey,
           },
           version: 0,
         }),
@@ -25,7 +27,9 @@ test.describe("Auth flow", () => {
         "dbcreate.locale",
         JSON.stringify({ state: { locale: "en" }, version: 0 }),
       );
-    });
+    },
+      { baseUrl: E2E_API_BASE, apiKey: E2E_API_KEY },
+    );
 
     await page.goto("/register");
     await page.waitForSelector('input[name="email"]', { timeout: 5_000 });

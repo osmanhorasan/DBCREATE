@@ -37,6 +37,10 @@ const TYPE_MAP_MYSQL: Record<string, string> = {
   longtext: "text",
   mediumtext: "text",
   tinytext: "text",
+  long: "bigint",
+  year: "int",
+  bit: "bool",
+  json: "json",
 };
 
 const TYPE_MAP_SQLITE: Record<string, string> = {
@@ -280,7 +284,12 @@ class MysqlDriver implements ExternalDriver {
   }
 
   async readTableRows(tableName: string): Promise<Array<Record<string, unknown>>> {
-    return this.query(`SELECT * FROM \`${tableName}\``);
+    const escaped = tableName.replace(/`/g, "``");
+    const [rows] = await this.connection!.promise().query(
+      `SELECT * FROM \`${escaped}\``,
+    );
+    if (!Array.isArray(rows)) return [];
+    return rows as Array<Record<string, unknown>>;
   }
 }
 

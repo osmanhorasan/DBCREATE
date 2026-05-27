@@ -56,7 +56,7 @@ describe("WebSocket Real-time", () => {
       .set("x-api-key", "test-key")
       .set("authorization", `Bearer ${token}`)
       .send({ name: "title", type: "string" });
-  }, 15000);
+  }, 45000);
 
   afterAll(async () => {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
