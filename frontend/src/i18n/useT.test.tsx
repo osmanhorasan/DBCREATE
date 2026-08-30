@@ -44,6 +44,24 @@ describe("useT()", () => {
     expect(out).toContain("13");
   });
 
+  it("resolves first-hour and rows speed keys in TR and EN", () => {
+    act(() => useLocale.getState().setLocale("tr"));
+    const { result, rerender } = renderHook(() => useT());
+    expect(result.current("projectDetail.firstHour.title")).toBe("İlk adımlar");
+    expect(result.current("projectDetail.emptyCreateTable")).toBe("Tablo oluştur");
+    expect(result.current("rows.empty.add")).toBe("İlk satırı ekle");
+    expect(result.current("rows.columns")).toBe("Görünürlük");
+    expect(result.current("shortcuts.newRow")).toBe("Yeni satır");
+
+    act(() => useLocale.getState().setLocale("en"));
+    rerender();
+    expect(result.current("projectDetail.firstHour.title")).toBe("First steps");
+    expect(result.current("projectDetail.emptyCreateTable")).toBe("Create table");
+    expect(result.current("rows.empty.add")).toBe("Add the first row");
+    expect(result.current("rows.columns")).toBe("Visibility");
+    expect(result.current("shortcuts.newRow")).toBe("New row");
+  });
+
   it("falls back to the provided fallback string for unknown keys", () => {
     const { result } = renderHook(() => useT());
     // @ts-expect-error: intentionally unknown key for fallback test

@@ -34,6 +34,9 @@ import {
   Plug,
   Users,
   Puzzle,
+  ChevronDown,
+  ChevronRight,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/i18n/useT";
@@ -72,6 +75,21 @@ export function ProjectDetailPage() {
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState("");
   const [userTemplatesOpen, setUserTemplatesOpen] = useState(false);
+  const [openAddColOnce, setOpenAddColOnce] = useState(false);
+  const [advancedNavOpen, setAdvancedNavOpen] = useState(false);
+  const [firstHourDismissed, setFirstHourDismissed] = useState(
+    () =>
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem(`dbcreate.firstHour.dismissed.${projectId}`) === "1",
+  );
+  const [dismissedForProject, setDismissedForProject] = useState(projectId);
+  if (dismissedForProject !== projectId) {
+    setDismissedForProject(projectId);
+    setFirstHourDismissed(
+      typeof localStorage !== "undefined" &&
+        localStorage.getItem(`dbcreate.firstHour.dismissed.${projectId}`) === "1",
+    );
+  }
 
   const projectQ = useQuery({
     queryKey: ["project", projectId],
@@ -88,6 +106,47 @@ export function ProjectDetailPage() {
   const fallbackTableId = tablesQ.data?.[0]?.id ?? null;
   const resolvedTableId = activeTableId ?? fallbackTableId;
 
+  const columnsQ = useQuery({
+    queryKey: ["columns", projectId, resolvedTableId],
+    queryFn: () => api.columns.list(projectId, resolvedTableId!),
+    enabled: !!resolvedTableId,
+  });
+
+  const restQ = useQuery({
+    queryKey: ["rest-api", projectId],
+    queryFn: () => api.restApi.get(projectId),
+    enabled: !!projectId,
+  });
+
+  const rowsVisited =
+    typeof localStorage !== "undefined" &&
+    localStorage.getItem(`dbcreate.firstHour.rows.${projectId}`) === "1";
+
+  const firstHourSteps = [
+    { id: "table", done: (tablesQ.data?.length ?? 0) > 0, labelKey: "projectDetail.firstHour.table" as const },
+    {
+      id: "column",
+      done: (columnsQ.data?.length ?? 0) > 0,
+      labelKey: "projectDetail.firstHour.column" as const,
+    },
+    { id: "rows", done: rowsVisited, labelKey: "projectDetail.firstHour.rows" as const },
+    { id: "rest", done: Boolean(restQ.data?.enabled), labelKey: "projectDetail.firstHour.rest" as const },
+  ];
+  const firstHourComplete = firstHourSteps.every((s) => s.done);
+  const showFirstHour = !firstHourDismissed && !firstHourComplete;
+
+  const dismissFirstHour = () => {
+    try {
+      localStorage.setItem(`dbcreate.firstHour.dismissed.${projectId}`, "1");
+    } catch {
+      // ignore
+    }
+    setFirstHourDismissed(true);
+  };
+
+  const navLinkClass =
+    "flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground";
+
   const filteredTables = useMemo(() => {
     if (!tablesQ.data) return [] as Table[];
     const q = tableSearch.trim().toLowerCase();
@@ -101,6 +160,7 @@ export function ProjectDetailPage() {
       setCreateTblOpen(false);
       setNewTableName("");
       setActiveTableId(table.id);
+      setOpenAddColOnce(true);
       qc.invalidateQueries({ queryKey: ["tables", projectId] });
     },
   });
@@ -147,77 +207,82 @@ export function ProjectDetailPage() {
             <Pencil className="h-3.5 w-3.5" />
           </Button>
         </div>
-        <div className="mb-3 flex flex-col gap-1 px-1">
-          <Link
-            to={`/projects/${projectId}/snapshots`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Camera className="h-3.5 w-3.5" />
-            {t("projectDetail.nav.snapshots")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/relations`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Link2 className="h-3.5 w-3.5" />
-            {t("projectDetail.nav.relations")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/export`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {t("projectDetail.nav.export")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/rest-api`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Globe2 className="h-3.5 w-3.5" />
-            {t("restApi.nav")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/admin-panel`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <LayoutDashboard className="h-3.5 w-3.5" />
-            {t("adminPanel.nav")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/webhooks`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Webhook className="h-3.5 w-3.5" />
-            {t("webhooks.nav")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/views`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            {t("views.nav")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/external`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Plug className="h-3.5 w-3.5" />
-            {t("external.nav")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/members`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Users className="h-3.5 w-3.5" />
-            {t("members.nav")}
-          </Link>
-          <Link
-            to={`/projects/${projectId}/plugins`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Puzzle className="h-3.5 w-3.5" />
-            {t("plugins.nav")}
-          </Link>
+        <div className="mb-3 flex flex-col gap-2 px-1">
+          <div>
+            <div className="mb-0.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("projectDetail.nav.group.schema")}
+            </div>
+            <Link to={`/projects/${projectId}/snapshots`} className={navLinkClass}>
+              <Camera className="h-3.5 w-3.5" />
+              {t("projectDetail.nav.snapshots")}
+            </Link>
+            <Link to={`/projects/${projectId}/relations`} className={navLinkClass}>
+              <Link2 className="h-3.5 w-3.5" />
+              {t("projectDetail.nav.relations")}
+            </Link>
+            <Link to={`/projects/${projectId}/export`} className={navLinkClass}>
+              <Download className="h-3.5 w-3.5" />
+              {t("projectDetail.nav.export")}
+            </Link>
+          </div>
+          <div>
+            <div className="mb-0.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("projectDetail.nav.group.publish")}
+            </div>
+            <Link to={`/projects/${projectId}/rest-api`} className={navLinkClass}>
+              <Globe2 className="h-3.5 w-3.5" />
+              <span className="flex-1">{t("restApi.nav")}</span>
+              {restQ.data && (
+                <span className="text-[10px] text-muted-foreground">
+                  {restQ.data.enabled
+                    ? t("restApi.status.enabled")
+                    : t("restApi.status.disabled")}
+                </span>
+              )}
+            </Link>
+            <Link to={`/projects/${projectId}/admin-panel`} className={navLinkClass}>
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              {t("adminPanel.nav")}
+            </Link>
+          </div>
+          <div>
+            <button
+              type="button"
+              onClick={() => setAdvancedNavOpen((v) => !v)}
+              className={`${navLinkClass} w-full`}
+            >
+              {advancedNavOpen ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              {t("projectDetail.nav.group.advanced")}
+            </button>
+            {advancedNavOpen && (
+              <div className="ml-1">
+                <Link to={`/projects/${projectId}/webhooks`} className={navLinkClass}>
+                  <Webhook className="h-3.5 w-3.5" />
+                  {t("webhooks.nav")}
+                </Link>
+                <Link to={`/projects/${projectId}/views`} className={navLinkClass}>
+                  <Eye className="h-3.5 w-3.5" />
+                  {t("views.nav")}
+                </Link>
+                <Link to={`/projects/${projectId}/external`} className={navLinkClass}>
+                  <Plug className="h-3.5 w-3.5" />
+                  {t("external.nav")}
+                </Link>
+                <Link to={`/projects/${projectId}/members`} className={navLinkClass}>
+                  <Users className="h-3.5 w-3.5" />
+                  {t("members.nav")}
+                </Link>
+                <Link to={`/projects/${projectId}/plugins`} className={navLinkClass}>
+                  <Puzzle className="h-3.5 w-3.5" />
+                  {t("plugins.nav")}
+                </Link>
+              </div>
+            )}
+          </div>
         </div>
         <div className="mb-2 flex items-center justify-between px-1">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">
@@ -239,7 +304,13 @@ export function ProjectDetailPage() {
             >
               <LibraryBig className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="ghost" onClick={() => setCreateTblOpen(true)}>
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => setCreateTblOpen(true)}
+              title={t("projectDetail.createTable.title")}
+              aria-label={t("projectDetail.createTable.title")}
+            >
               <Plus className="h-4 w-4" />
             </Button>
           </div>
@@ -310,15 +381,56 @@ export function ProjectDetailPage() {
       </div>
 
       <div className="flex-1 overflow-auto p-6">
+        {showFirstHour && (
+          <Card className="mb-4 p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-sm font-medium">{t("projectDetail.firstHour.title")}</p>
+              <Button variant="ghost" size="sm" onClick={dismissFirstHour}>
+                {t("projectDetail.firstHour.dismiss")}
+              </Button>
+            </div>
+            <ul className="space-y-1.5">
+              {firstHourSteps.map((step) => (
+                <li key={step.id} className="flex items-center gap-2 text-sm">
+                  <Check
+                    className={
+                      step.done
+                        ? "h-3.5 w-3.5 text-primary"
+                        : "h-3.5 w-3.5 text-muted-foreground/40"
+                    }
+                  />
+                  <span className={step.done ? "text-muted-foreground line-through" : ""}>
+                    {t(step.labelKey)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         {!resolvedTableId && (
           <Card className="flex flex-col items-center gap-3 p-12 text-center">
             <Table2 className="h-10 w-10 text-muted-foreground" />
             <p className="font-medium">{t("projectDetail.emptyState")}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => setCreateTblOpen(true)}>
+                <Plus className="h-4 w-4" />
+                {t("projectDetail.emptyCreateTable")}
+              </Button>
+              <Button variant="outline" onClick={() => setUserTemplatesOpen(true)}>
+                <LibraryBig className="h-4 w-4" />
+                {t("projectDetail.emptyFromTemplate")}
+              </Button>
+            </div>
           </Card>
         )}
 
         {resolvedTableId && (
-          <TableEditor projectId={projectId} tableId={resolvedTableId} />
+          <TableEditor
+            projectId={projectId}
+            tableId={resolvedTableId}
+            openAddColumn={openAddColOnce}
+            onAddColumnConsumed={() => setOpenAddColOnce(false)}
+          />
         )}
       </div>
 
@@ -571,7 +683,17 @@ function ApplyUserTemplateDialog({
   );
 }
 
-function TableEditor({ projectId, tableId }: { projectId: string; tableId: string }) {
+function TableEditor({
+  projectId,
+  tableId,
+  openAddColumn,
+  onAddColumnConsumed,
+}: {
+  projectId: string;
+  tableId: string;
+  openAddColumn?: boolean;
+  onAddColumnConsumed?: () => void;
+}) {
   const api = useApi();
   const qc = useQueryClient();
   const t = useT();
@@ -633,6 +755,7 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
       }),
     onSuccess: () => {
       setAddColOpen(false);
+      onAddColumnConsumed?.();
       setColForm({ name: "", type: "string", nullable: true, isPrimary: false, isUnique: false });
       qc.invalidateQueries({ queryKey: ["columns", projectId, tableId] });
       toast.success(t("projectDetail.columns.toast.added"));
@@ -956,8 +1079,11 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
       </Card>
 
       <Dialog
-        open={addColOpen}
-        onOpenChange={setAddColOpen}
+        open={addColOpen || Boolean(openAddColumn)}
+        onOpenChange={(next) => {
+          setAddColOpen(next);
+          if (!next) onAddColumnConsumed?.();
+        }}
         title={t("projectDetail.dialog.column.add")}
       >
         <form
@@ -1021,7 +1147,14 @@ function TableEditor({ projectId, tableId }: { projectId: string; tableId: strin
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setAddColOpen(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setAddColOpen(false);
+                onAddColumnConsumed?.();
+              }}
+            >
               {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={addCol.isPending}>

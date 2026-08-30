@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import {
@@ -305,6 +305,35 @@ export function RowsPage() {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`dbcreate.firstHour.rows.${projectId}`, "1");
+    } catch {
+      // ignore
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() !== "n") return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        el?.isContentEditable
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setCreateOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const visibilityKey = `dbcreate.cols.${projectId}.${tableId}`;
   const pageSizeKey = `dbcreate.pageSize.${projectId}.${tableId}`;
@@ -644,18 +673,23 @@ export function RowsPage() {
         <ArrowLeft className="h-3 w-3" />
         {t("rows.back")}
       </Link>
-      <div className="mb-4 flex items-center justify-between">
+      <div className="sticky top-0 z-10 mb-4 flex items-center justify-between bg-background/95 py-2 backdrop-blur-sm">
         <div>
           <h2 className="text-xl font-semibold">{tableQ.data?.name}</h2>
           <p className="text-xs text-muted-foreground">
             {meta ? t("rows.recordCount", { count: formatNumber(meta.total ?? 0) }) : t("common.loading")}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={() => setFilterOpen(true)}>
             <Filter className="h-4 w-4" />
             {t("rows.filter")} {filter && <span className="ml-1 text-[10px] text-primary">●</span>}
           </Button>
+          {filter && (
+            <Button variant="ghost" size="sm" onClick={() => setFilter(null)}>
+              {t("rows.filter.clear")}
+            </Button>
+          )}
           <Button variant="outline" onClick={() => setColumnsOpen(true)}>
             <Columns3 className="h-4 w-4" />
             {t("rows.columns")}
@@ -732,6 +766,12 @@ export function RowsPage() {
           columns={columnsQ.data ?? []}
           columnCount={tanstackColumns.length}
           emptyLabel={t("rows.noRows")}
+          emptyAction={
+            <Button className="mt-3" onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" />
+              {t("rows.empty.add")}
+            </Button>
+          }
           editHint={t("rows.editHint")}
           resizeTitle={t("rows.resizeTitle")}
           onRowEdit={(row) => setEditingRow(row)}
@@ -909,6 +949,7 @@ type DataTableBodyProps = {
   columns: Column[];
   columnCount: number;
   emptyLabel: string;
+  emptyAction?: ReactNode;
   editHint: string;
   resizeTitle: string;
   onRowEdit: (row: Row) => void;
@@ -920,6 +961,7 @@ function DataTableBody({
   columns,
   columnCount,
   emptyLabel,
+  emptyAction,
   editHint,
   resizeTitle,
   onRowEdit,
@@ -1026,7 +1068,8 @@ function DataTableBody({
                   colSpan={columnCount}
                   className="px-4 py-8 text-center text-muted-foreground"
                 >
-                  {emptyLabel}
+                  <p>{emptyLabel}</p>
+                  {emptyAction}
                 </td>
               </tr>
             )}

@@ -6,6 +6,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { useCommandPalette } from "@/components/useCommandPalette";
 import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
 import { useKeyboardShortcutsDialog } from "@/components/useKeyboardShortcutsDialog";
+import { useGoShortcuts } from "@/components/useGoShortcuts";
 import { useT } from "@/i18n/useT";
 import type { MessageKey } from "@/i18n/messages";
 import {
@@ -61,6 +62,7 @@ export function AppShell() {
   const ThemeIcon = MODE_ICON[themeMode];
   const palette = useCommandPalette();
   const shortcuts = useKeyboardShortcutsDialog();
+  useGoShortcuts();
   const t = useT();
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
   const themeLabel = t(MODE_LABEL_KEY[themeMode]);

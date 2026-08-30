@@ -83,7 +83,8 @@ export function ProjectsPage() {
   const createOpen = searchParams.get("new") === "1";
   const setCreateOpen = (open: boolean) => {
     const next = new URLSearchParams(searchParams);
-    if (!open) next.delete("new");
+    if (open) next.set("new", "1");
+    else next.delete("new");
     setSearchParams(next, { replace: true });
   };
 

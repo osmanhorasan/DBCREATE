@@ -221,6 +221,12 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     node?.scrollIntoView({ block: "nearest" });
   }, [active, effectiveActive]);
 
+  useEffect(() => {
+    if (!open) return;
+    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+
   if (!open) return null;
 
   const grouped: Array<{ group: string; items: Array<{ item: CommandItem; idx: number }> }> = [];
@@ -243,6 +249,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           <Search className="h-4 w-4 text-muted-foreground" />
           <input
             ref={inputRef}
+            autoFocus
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

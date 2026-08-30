@@ -36,6 +36,7 @@ const GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ["Enter"], labelKey: "shortcuts.cellEditCommit" },
       { keys: ["Esc"], labelKey: "shortcuts.cellEditCancel" },
+      { keys: ["N"], labelKey: "shortcuts.newRow" },
       { keys: ["Click", "Shift+Click"], labelKey: "shortcuts.tableSort" },
       { keys: ["☐"], labelKey: "shortcuts.tableMultiSelect" },
     ],
