@@ -82,14 +82,19 @@ const verifyChecksums = async (database: Database) => {
     "SELECT name, checksum FROM schema_migrations WHERE checksum IS NOT NULL",
   );
   for (const row of rows) {
+    let content: string;
     try {
-      const content = await readFile(join(MIGRATIONS_DIR, row.name), "utf8");
-      const chk = checksum(content);
-      if (chk !== row.checksum) {
-        logger.warn({ migration: row.name }, "Migration dosyasi degismis! Checksum uyusmazligi.");
-      }
+      content = await readFile(join(MIGRATIONS_DIR, row.name), "utf8");
     } catch {
-      // dosya silinmis olabilir
+      continue;
+    }
+    const chk = checksum(content);
+    if (chk !== row.checksum) {
+      const msg = "Migration dosyasi degismis! Checksum uyusmazligi.";
+      if (env.nodeEnv === "production") {
+        throw new Error(`${msg} (${row.name})`);
+      }
+      logger.warn({ migration: row.name }, msg);
     }
   }
 };
@@ -108,7 +113,7 @@ const runMigrations = async (database: Database) => {
   await verifyChecksums(database);
 
   const files = (await readdir(MIGRATIONS_DIR))
-    .filter((file) => file.endsWith(".sql") && !file.endsWith(".down.sql"))
+    .filter((file) => file.endsWith(".sql") && !file.endsWith(".down.sql") && !file.startsWith("999_"))
     .sort();
 
   for (const file of files) {
@@ -120,7 +125,13 @@ const runMigrations = async (database: Database) => {
       continue;
     }
 
-    const sql = await readFile(path.join(MIGRATIONS_DIR, file), "utf8");
+    let sql: string;
+    try {
+      sql = await readFile(path.join(MIGRATIONS_DIR, file), "utf8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw err;
+    }
     const chk = checksum(sql);
     const start = Date.now();
 

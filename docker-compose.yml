@@ -1,0 +1,72 @@
+# Shared SQLite volume. Set API_KEY and CORS_ORIGIN before first run.
+#   docker compose up --build
+#
+# Studio UI:  http://127.0.0.1:5173
+# Studio API: http://127.0.0.1:3000
+# Public API: http://127.0.0.1:3100
+# Admin UI:   http://127.0.0.1:3200
+
+services:
+  backend:
+    build: .
+    command: ["node", "dist/server.js"]
+    working_dir: /app/backend
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      API_KEY: ${API_KEY:-nocode-api-key-2026}
+      DATA_KEY: ${DATA_KEY:-nocode-api-key-2026}
+      SQLITE_PATH: /data/nocode.db
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:3200,http://localhost:3200}
+      LOG_LEVEL: info
+      PLUGIN_ENABLED: ${PLUGIN_ENABLED:-true}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - dbdata:/data
+    ports:
+      - "3000:3000"
+
+  api-runtime:
+    build: .
+    command: ["node", "dist/server.js"]
+    working_dir: /app/api-runtime
+    environment:
+      NODE_ENV: production
+      API_RUNTIME_HOST: 0.0.0.0
+      API_RUNTIME_PORT: "3100"
+      SQLITE_PATH: /data/nocode.db
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:3200,http://localhost:3200}
+      LOG_LEVEL: info
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - dbdata:/data
+    ports:
+      - "3100:3100"
+    depends_on:
+      - backend
+
+  admin-runtime:
+    build: .
+    working_dir: /app/admin-runtime
+    command: ["npx", "vite", "preview", "--host", "0.0.0.0", "--port", "3200"]
+    environment:
+      NODE_ENV: production
+    ports:
+      - "3200:3200"
+    depends_on:
+      - backend
+      - api-runtime
+
+  frontend:
+    build: .
+    working_dir: /app
+    command: ["node", "e2e/serve-static.mjs"]
+    environment:
+      PORT: "5173"
+      HOST: "0.0.0.0"
+    ports:
+      - "5173:5173"
+
+volumes:
+  dbdata:

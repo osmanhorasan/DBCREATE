@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import vm from "node:vm";
 import { getDb } from "../../db/sqlite";
+import { env } from "../../config/env";
 import type { PluginHook, PluginRow } from "./plugins.schema";
 
 const parseRow = (row: PluginRow) => ({
@@ -132,6 +133,9 @@ export const executePlugin = (
   code: string,
   context: PluginContext,
 ): { ok: true; data?: unknown } | { ok: false; error: string } => {
+  if (!env.pluginEnabled) {
+    return { ok: false, error: "Plugin execution is disabled (PLUGIN_ENABLED=false)" };
+  }
   if (escapeSandbox(code)) {
     return { ok: false, error: "Plugin code contains forbidden patterns" };
   }

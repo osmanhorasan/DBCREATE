@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PORT = parseInt(process.env.PORT || "5173", 10);
+const HOST = process.env.HOST || "127.0.0.1";
 const DIST = path.resolve(
   fileURLToPath(import.meta.url),
   "../../frontend/dist",
@@ -31,6 +32,6 @@ http
     res.writeHead(200, { "Content-Type": mimeType });
     fs.createReadStream(filePath).pipe(res);
   })
-  .listen(PORT, "127.0.0.1", () => {
-    console.log(`Static SPA server running on http://127.0.0.1:${PORT}`);
+  .listen(PORT, HOST, () => {
+    console.log(`Static SPA server running on http://${HOST}:${PORT}`);
   });

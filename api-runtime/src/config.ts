@@ -40,4 +40,5 @@ export const env = {
   ),
   nodeEnv: process.env.NODE_ENV ?? "development",
   logLevel: resolveLogLevel(),
+  metricsToken: process.env.METRICS_TOKEN || "",
 };

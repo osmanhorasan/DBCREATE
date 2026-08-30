@@ -10,7 +10,14 @@ export const logger: Logger = pino({
   level: env.logLevel,
   base: { service: "dbcreate-api-runtime" },
   redact: {
-    paths: ["req.headers.authorization", "req.headers['x-api-client-token']"],
+    paths: [
+      "req.headers.authorization",
+      "req.headers['x-api-client-token']",
+      "req.headers['x-metrics-token']",
+      "*.jwtSecret",
+      "*.jwt_secret",
+      "*.password",
+    ],
     censor: "[redacted]",
   },
   ...(isProd

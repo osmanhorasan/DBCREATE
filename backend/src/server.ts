@@ -7,6 +7,13 @@ const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST ?? "127.0.0.1";
 
 const start = async () => {
+  if (!process.env.API_KEY?.trim()) {
+    logger.fatal(
+      "API_KEY tanimli degil. backend/.env.example dosyasini backend/.env olarak kopyalayin (Studio Settings varsayilan anahtari ile eslesir).",
+    );
+    process.exit(1);
+  }
+
   const app = await createApp();
   const server = http.createServer(app);
   createWsServer(server);

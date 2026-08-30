@@ -13,11 +13,9 @@
   "dependencies": {
     "@dbcreate/runtime-core": "file:../packages/runtime-core",
     "cors": "^2.8.6",
-    "dbcreate": "file:..",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.1",
-    "morgan": "^1.10.1",
     "pino": "^10.3.1",
     "pino-http": "^11.0.0",
     "sqlite": "^5.1.1",
@@ -28,7 +26,6 @@
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    "@types/morgan": "^1.9.10",
     "@types/node": "^25.6.0",
     "@types/pino-http": "^5.8.4",
     "@types/supertest": "^7.2.0",

@@ -1,10 +1,10 @@
 {
   "name": "dbcreate",
-  "version": "1.0.0",
+  "version": "0.9.0",
   "private": true,
   "description": "DBCreate Studio - no-code lokal veritabani API + UI monorepo",
   "scripts": {
-    "install:all": "npm install && npm --prefix packages/runtime-core install && npm --prefix packages/sdk install && npm --prefix packages/admin-core install && npm --prefix backend install && npm --prefix api-runtime install && npm --prefix admin-runtime install && npm --prefix frontend install",
+    "install:all": "npm install && npm --prefix packages/runtime-core install && npm --prefix packages/sdk install && npm --prefix packages/admin-core install && npm --prefix packages/cli install && npm --prefix backend install && npm --prefix api-runtime install && npm --prefix admin-runtime install && npm --prefix frontend install",
     "build:runtime-core": "npm --prefix packages/runtime-core run build",
     "build:sdk": "npm --prefix packages/sdk run build",
     "build:cli": "npm --prefix packages/cli run build",
@@ -19,13 +19,18 @@
     "dev:backend": "npm --prefix backend run dev",
     "dev:api-runtime": "npm --prefix api-runtime run dev",
     "dev:frontend": "npm --prefix frontend run dev",
-    "dev": "concurrently --prefix \"[{name}]\" --names \"sdk,core,api,runtime,web\" --prefix-colors \"cyan,blue,green,yellow,magenta\" \"npm run dev:sdk\" \"npm run dev:runtime-core\" \"npm run dev:backend\" \"npm run dev:api-runtime\" \"npm run dev:frontend\" \"npm run dev:admin-runtime\"",
+    "dev:admin-runtime": "npm --prefix admin-runtime run dev",
+    "dev": "concurrently --prefix \"[{name}]\" --names \"sdk,core,api,runtime,web,admin\" --prefix-colors \"cyan,blue,green,yellow,magenta,white\" \"npm run dev:sdk\" \"npm run dev:runtime-core\" \"npm run dev:backend\" \"npm run dev:api-runtime\" \"npm run dev:frontend\" \"npm run dev:admin-runtime\"",
     "test": "npm --prefix backend test",
     "test:all": "npm --prefix backend test && npm --prefix api-runtime test && npm --prefix packages/admin-core test && npm --prefix frontend test",
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
     "lint": "npm --prefix frontend run lint",
     "start": "npm --prefix backend run start",
     "start:runtime": "npm --prefix api-runtime run start",
+    "start:admin": "npm --prefix admin-runtime run preview -- --host 127.0.0.1 --port 3200",
+    "start:web": "node e2e/serve-static.mjs",
+    "start:all": "concurrently --prefix \"[{name}]\" --names \"api,runtime,admin,web\" --prefix-colors \"green,yellow,white,magenta\" \"npm start\" \"npm run start:runtime\" \"npm run start:admin\" \"npm run start:web\"",
+    "backup": "node scripts/backup-sqlite.mjs",
     "clean": "rimraf backend/dist frontend/dist packages/sdk/dist packages/runtime-core/dist packages/admin-core/dist api-runtime/dist admin-runtime/dist"
   },
   "devDependencies": {

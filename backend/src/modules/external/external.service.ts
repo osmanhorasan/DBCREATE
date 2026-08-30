@@ -6,6 +6,7 @@ import { createDriver } from "./external.drivers";
 import { normalizeRowsForImport } from "./external-import.util";
 import { bulkInsertRows } from "../data/data.service";
 import { createTable, createColumn } from "../schema/schema.service";
+import { decryptSecret, encryptSecret } from "../../shared/secrets";
 
 const resolveProjectTableId = async (
   projectId: string,
@@ -70,7 +71,7 @@ export const createConnection = async (
     input.port ?? null,
     input.database,
     input.username ?? null,
-    input.password ?? null,
+    encryptSecret(input.password ?? null),
     input.sslEnabled ? 1 : 0,
     now,
     now,
@@ -101,7 +102,7 @@ export const updateConnection = async (
   const port = input.port !== undefined ? input.port : existing.port;
   const database = input.database ?? existing.database;
   const username = input.username !== undefined ? input.username : existing.username;
-  const password = input.password !== undefined ? input.password : undefined;
+  const password = input.password !== undefined ? encryptSecret(input.password) : undefined;
   const sslEnabled = input.sslEnabled !== undefined ? input.sslEnabled : existing.sslEnabled;
 
   await db.run(
@@ -141,6 +142,11 @@ const getConnectionRow = async (projectId: string, id: string): Promise<External
   return row ?? null;
 };
 
+const driverPassword = (row: ExternalConnectionRow): string | undefined => {
+  const plain = decryptSecret(row.password);
+  return plain ?? undefined;
+};
+
 export const testConnection = async (projectId: string, connectionId: string): Promise<boolean> => {
   const row = await getConnectionRow(projectId, connectionId);
   if (!row) return false;
@@ -150,7 +156,7 @@ export const testConnection = async (projectId: string, connectionId: string): P
     port: row.port,
     database: row.database,
     username: row.username,
-    password: row.password ?? undefined,
+    password: driverPassword(row),
     sslEnabled: row.ssl_enabled === 1,
   });
   return driver.test();
@@ -168,7 +174,7 @@ export const introspectConnection = async (
     port: row.port,
     database: row.database,
     username: row.username,
-    password: row.password ?? undefined,
+    password: driverPassword(row),
     sslEnabled: row.ssl_enabled === 1,
   });
 
@@ -199,7 +205,7 @@ export const importFromExternal = async (
     port: row.port,
     database: row.database,
     username: row.username,
-    password: row.password ?? undefined,
+    password: driverPassword(row),
     sslEnabled: row.ssl_enabled === 1,
   });
 

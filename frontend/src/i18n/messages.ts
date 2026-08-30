@@ -964,6 +964,8 @@ const tr = {
   "plugins.errorCreate": "Eklenti oluşturulurken hata oluştu.",
   "plugins.errorUpdate": "Eklenti güncellenirken hata oluştu.",
   "plugins.errorDelete": "Eklenti silinirken hata oluştu.",
+  "plugins.sandboxWarning":
+    "Eklentiler süreç içinde node:vm ile çalışır; üretimde yalıtılmış sandbox değildir. Sadece güvendiğiniz kodu çalıştırın. PLUGIN_ENABLED=false ile kapatılabilir.",
 } as const;
 
 export type MessageKey = keyof typeof tr;
@@ -1926,6 +1928,8 @@ const en: Record<MessageKey, string> = {
   "plugins.errorCreate": "Failed to create plugin.",
   "plugins.errorUpdate": "Failed to update plugin.",
   "plugins.errorDelete": "Failed to delete plugin.",
+  "plugins.sandboxWarning":
+    "Plugins run in-process via node:vm and are not a production sandbox. Only run code you trust. Disable with PLUGIN_ENABLED=false.",
 };
 
 const de: Partial<Record<MessageKey, string>> = {

@@ -12,6 +12,9 @@ import { buildRuntimeOpenApi } from "@dbcreate/runtime-core";
 import { httpLogger, logger } from "./logger";
 import { ApiError, ErrorCode } from "./errors";
 import { metricsMiddleware, getMetrics } from "./metrics";
+import { corsOptions } from "./cors";
+import { requireMetricsAccess } from "./metricsGuard";
+import { getDb } from "./db";
 
 const auditWrapper = (req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
@@ -51,7 +54,7 @@ const auditWrapper = (req: Request, res: Response, next: NextFunction) => {
 
 export const createRuntimeApp = () => {
   const app = express();
-  app.use(cors({ origin: true, exposedHeaders: ["Content-Disposition", "x-request-id"] }));
+  app.use(cors(corsOptions()));
   app.use(httpLogger);
   app.use(versionMiddleware);
   app.use(metricsMiddleware);
@@ -65,8 +68,16 @@ export const createRuntimeApp = () => {
   );
   app.use(express.json({ limit: "5mb" }));
 
-  app.get("/health", (_req, res) => res.json({ ok: true, runtime: "ok" }));
-  app.get("/metrics", async (_req, res) => {
+  app.get("/health", async (_req, res) => {
+    try {
+      const db = await getDb();
+      await db.get("SELECT 1 AS ok");
+      res.json({ ok: true, runtime: "ok", db: "connected" });
+    } catch {
+      res.status(503).json({ ok: false, runtime: "error", db: "error" });
+    }
+  });
+  app.get("/metrics", requireMetricsAccess, async (_req, res) => {
     try {
       const metrics = await getMetrics();
       res.setHeader("Content-Type", "text/plain; charset=utf-8");

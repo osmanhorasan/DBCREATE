@@ -17,8 +17,7 @@
   "license": "MIT",
   "dependencies": {
     "@dbcreate/client": "file:../sdk",
-    "commander": "^12.0.0",
-    "dbcreate": "file:../.."
+    "commander": "^12.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

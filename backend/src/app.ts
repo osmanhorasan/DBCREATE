@@ -48,6 +48,8 @@ import { isSqliteConstraintError } from "./shared/validators";
 import { fail } from "./shared/response";
 import { ErrorCode } from "./shared/errorCodes";
 import { versionMiddleware } from "./modules/versioning/versioning.middleware";
+import { corsOptions } from "./shared/cors";
+import { requireMetricsAccess } from "./shared/metricsGuard";
 
 const keyedLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -72,13 +74,7 @@ export const createApp = async () => {
   setupOAuth();
   const apiKey = env.apiKey;
 
-  app.use(
-    cors({
-      origin: true,
-      credentials: false,
-      exposedHeaders: ["Content-Disposition", "x-request-id"],
-    }),
-  );
+  app.use(cors(corsOptions()));
   app.use(httpLogger);
   app.use(express.json({ limit: "25mb" }));
   app.use(metricsMiddleware);
@@ -211,10 +207,16 @@ export const createApp = async () => {
     });
   });
 
-  app.get("/health", (_req, res) => {
-    res.json({ ok: true, db: "connected" });
+  app.get("/health", async (_req, res) => {
+    try {
+      const db = await getDb();
+      await db.get("SELECT 1 AS ok");
+      res.json({ ok: true, db: "connected" });
+    } catch {
+      res.status(503).json({ ok: false, db: "error" });
+    }
   });
-  app.get("/metrics", async (_req, res) => {
+  app.get("/metrics", requireMetricsAccess, async (_req, res) => {
     try {
       const metrics = await getMetrics();
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
