@@ -57,6 +57,7 @@ describe("REST API runtime management endpoints", () => {
     expect(res.body.data.projectId).toBe(projectId);
     expect(res.body.data.enabled).toBe(false);
     expect(typeof res.body.data.slug).toBe("string");
+    expect(res.body.data.schemaWarnings).toEqual([]);
   });
 
   it("enables the runtime via PATCH", async () => {

@@ -142,6 +142,40 @@ describe("publish: real SQLite tables", () => {
     expect(info.map((c) => c.name)).toContain("views");
   });
 
+  it("returns a recreate warning when a published column type changes", async () => {
+    const cols = await auth(api.get(`/api/projects/${projectId}/tables/${tableId}/columns`));
+    expect(cols.status).toBe(200);
+    const title = (cols.body.data as Array<{ id: string; name: string }>).find((c) => c.name === "title");
+    expect(title).toBeTruthy();
+
+    const patched = await auth(
+      api.patch(`/api/projects/${projectId}/tables/${tableId}/columns/${title!.id}`).send({
+        type: "int",
+      }),
+    );
+    expect(patched.status).toBe(200);
+
+    const cfg = await auth(api.get(`/api/projects/${projectId}/rest-api`));
+    expect(cfg.status).toBe(200);
+    const warnings = cfg.body.data.schemaWarnings as string[];
+    expect(warnings.some((w) => /title/.test(w) && /recreate/.test(w))).toBe(true);
+
+    const republish = await auth(
+      api.patch(`/api/projects/${projectId}/rest-api`).send({ enabled: true }),
+    );
+    expect(republish.status).toBe(200);
+    expect(
+      (republish.body.data.schemaWarnings as string[]).some((w) => /title/.test(w) && /recreate/.test(w)),
+    ).toBe(true);
+
+    const { getDb } = await import("../src/db/sqlite");
+    const db = await getDb();
+    const phys = physicalTableName(slug, "items");
+    const info = await db.all<{ name: string; type: string }[]>(`PRAGMA table_info(${quoteIdent(phys)})`);
+    const live = info.find((c) => c.name === "title");
+    expect(live?.type.toUpperCase()).toBe("TEXT");
+  });
+
   it("does not drop physical tables when REST is disabled", async () => {
     const res = await auth(
       api.patch(`/api/projects/${projectId}/rest-api`).send({ enabled: false }),

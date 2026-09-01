@@ -30,6 +30,39 @@ export const isSystemColumnName = (name: string): boolean => SYSTEM_COLS.has(nam
 export const userColumns = (table: TableSchema): ColumnSchema[] =>
   table.columns.filter((c) => !isSystemColumnName(c.name));
 
+export type SqlitePragmaColumn = {
+  name: string;
+  type: string;
+  notnull: number;
+};
+
+/** SQLite cannot ALTER COLUMN; warn when live DDL drifted from the Studio schema. */
+export const sqliteColumnDriftWarnings = (
+  table: TableSchema,
+  pragmaCols: SqlitePragmaColumn[],
+): string[] => {
+  const live = new Map(pragmaCols.map((c) => [c.name, c]));
+  const warnings: string[] = [];
+  for (const col of userColumns(table)) {
+    const have = live.get(col.name);
+    if (!have) continue;
+    const wantType = sqliteSqlType(col.type);
+    const haveType = (have.type ?? "").trim().toUpperCase();
+    if (haveType && haveType !== wantType) {
+      warnings.push(
+        `${table.name}.${col.name}: canli kolon ${haveType}, sema ${col.type} (${wantType}). SQLite ALTER COLUMN desteklemez; tabloyu recreate etmek gerekir.`,
+      );
+    }
+    const wantNotNull = col.nullable ? 0 : 1;
+    if (Number(have.notnull) !== wantNotNull) {
+      warnings.push(
+        `${table.name}.${col.name}: NULL kisiti degisti. SQLite ALTER COLUMN desteklemez; tabloyu recreate etmek gerekir.`,
+      );
+    }
+  }
+  return warnings;
+};
+
 const sqlDefault = (column: ColumnSchema): string => {
   if (column.defaultValue === null) return "";
   const raw = column.defaultValue;

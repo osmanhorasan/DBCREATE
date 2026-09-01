@@ -155,9 +155,12 @@ export function RestApiPage() {
   const updateMut = useMutation({
     mutationFn: (patch: Parameters<typeof api.restApi.update>[1]) =>
       api.restApi.update(projectId, patch),
-    onSuccess: () => {
+    onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ["restApi", projectId, "config"] });
       toast.success(t("restApi.status.saved"));
+      if ((data.schemaWarnings ?? []).length > 0) {
+        toast.warning(t("restApi.status.schemaWarnings"));
+      }
     },
     onError: (err) =>
       toast.error(err instanceof Error ? err.message : t("restApi.status.error")),
@@ -374,6 +377,22 @@ function StatusCard(props: StatusCardProps) {
             rows={2}
           />
         </div>
+        {(config.schemaWarnings ?? []).length > 0 && (
+          <div
+            role="status"
+            className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300"
+          >
+            <p className="font-semibold">{t("restApi.status.schemaWarnings")}</p>
+            <p className="text-amber-800/80 dark:text-amber-300/80">
+              {t("restApi.status.schemaWarningsHint")}
+            </p>
+            <ul className="space-y-1 font-mono">
+              {(config.schemaWarnings ?? []).map((w, i) => (
+                <li key={i}>• {w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             disabled={props.saving}

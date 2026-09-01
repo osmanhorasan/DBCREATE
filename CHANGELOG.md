@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Yayın
+- Yayınlanmış kolonda tip/NULL kayması REST API sayfasında recreate uyarısı olarak görünür; SQLite `ALTER COLUMN` uygulanmaz
+
 ### Medya
 - Satır silinince paylaşımsız `media://` blob’ları diskten ve `files_meta`’dan kalkar (HTTP(S) URL’lere dokunulmaz)
 

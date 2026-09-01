@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { getDb } from "../../db/sqlite";
 import { hashPassword, verifyPassword } from "../../shared/passwords";
 import { slugify } from "../../shared/slug";
-import { publishProject } from "../publish/publish.service";
+import { collectPhysicalSchemaWarnings, publishProject } from "../publish/publish.service";
 
 export type RuntimeAction =
   | "list"
@@ -31,6 +31,7 @@ export type ApiProject = {
   description: string | null;
   createdAt: string;
   updatedAt: string;
+  schemaWarnings?: string[];
 };
 
 export type ApiClient = {
@@ -182,6 +183,11 @@ const mapProject = (row: ApiProjectRow): ApiProject => ({
   description: row.description,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+});
+
+export const attachSchemaWarnings = async (project: ApiProject): Promise<ApiProject> => ({
+  ...project,
+  schemaWarnings: project.published ? await collectPhysicalSchemaWarnings(project.projectId) : [],
 });
 
 const mapClient = (row: ApiClientRow, roles: string[]): ApiClient => ({
@@ -390,6 +396,7 @@ export const updateApiProject = async (
     existing.id,
   );
 
+  let publishWarnings: string[] = [];
   if (nextEnabled === 1) {
     const published = await publishProject(projectId);
     if (!published.ok) {
@@ -398,11 +405,14 @@ export const updateApiProject = async (
       }
       return { ok: false, reason: "publish_failed", error: published.error };
     }
+    publishWarnings = published.warnings;
   }
 
   const updated = await getApiProjectInternal(projectId);
   if (!updated) return { ok: false, reason: "not_found" };
-  return { ok: true, data: mapProject(updated) };
+  const attached = await attachSchemaWarnings(mapProject(updated));
+  const schemaWarnings = [...new Set([...publishWarnings, ...(attached.schemaWarnings ?? [])])];
+  return { ok: true, data: { ...attached, schemaWarnings } };
 };
 
 const loadRoleNamesForClient = async (apiClientId: string) => {

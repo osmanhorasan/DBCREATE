@@ -230,6 +230,10 @@ const tr = {
   "projectDetail.columns.toast.updateError": "Kolon güncellenemedi",
   "projectDetail.columns.toast.reordered": "Kolon sırası güncellendi",
   "projectDetail.columns.toast.reorderError": "Kolon sırası güncellenemedi",
+  "projectDetail.columns.toast.sqliteRecreate":
+    "Yayınlanmış tabloda tip veya NULL değişimi SQLite ALTER ile uygulanmaz; tabloyu recreate etmek gerekir.",
+  "projectDetail.dialog.column.sqliteRecreateHint":
+    "Bu proje yayınlandı. Tip veya NULL değişince canlı SQLite tablosu otomatik güncellenmez; recreate gerekir.",
   "projectDetail.indexes.heading": "Indexler",
   "projectDetail.indexes.description":
     "Export edilen SQL'de performans indexleri olarak üretilir.",
@@ -842,6 +846,9 @@ const tr = {
   "restApi.status.saved": "Yapılandırma kaydedildi",
   "restApi.status.error": "Yapılandırma kaydedilemedi",
   "restApi.status.basePathHint": "Örn. /api/v1 — boş bırakılabilir.",
+  "restApi.status.schemaWarnings": "Canlı SQL şema uyarısı",
+  "restApi.status.schemaWarningsHint":
+    "SQLite kolon tipi veya NULL kısıtını ALTER COLUMN ile değiştiremez. Tabloyu recreate etmek gerekir; mevcut satırlar otomatik dönüşmez.",
 
   "restApi.clients.heading": "API Tokenları (machine-to-machine)",
   "restApi.clients.subtitle":
@@ -1327,6 +1334,10 @@ const en: Record<MessageKey, string> = {
   "projectDetail.columns.toast.updateError": "Could not update column",
   "projectDetail.columns.toast.reordered": "Column order updated",
   "projectDetail.columns.toast.reorderError": "Could not reorder columns",
+  "projectDetail.columns.toast.sqliteRecreate":
+    "Type or NULL changes on a published table cannot be applied with SQLite ALTER; the table must be recreated.",
+  "projectDetail.dialog.column.sqliteRecreateHint":
+    "This project is published. Changing type or NULL does not update the live SQLite table; a recreate is required.",
   "projectDetail.indexes.heading": "Indexes",
   "projectDetail.indexes.description":
     "Generated as performance indexes in the exported SQL.",
@@ -1940,6 +1951,9 @@ const en: Record<MessageKey, string> = {
   "restApi.status.saved": "Configuration saved",
   "restApi.status.error": "Could not save configuration",
   "restApi.status.basePathHint": "e.g. /api/v1 — optional.",
+  "restApi.status.schemaWarnings": "Live SQL schema warning",
+  "restApi.status.schemaWarningsHint":
+    "SQLite cannot change column type or NULL with ALTER COLUMN. Recreate the table; existing rows are not converted.",
 
   "restApi.clients.heading": "API tokens (machine-to-machine)",
   "restApi.clients.subtitle":

@@ -862,10 +862,20 @@ function TableEditor({
         sortOrder: number;
       }>;
     }) => api.columns.update(projectId, tableId, input.columnId, input.patch),
-    onSuccess: () => {
+    onSuccess: async (_data, input) => {
       setEditingColumn(null);
       qc.invalidateQueries({ queryKey: ["columns", projectId, tableId] });
       toast.success(t("projectDetail.columns.toast.updated"));
+      if (input.patch.type || typeof input.patch.nullable === "boolean") {
+        try {
+          const cfg = await api.restApi.get(projectId);
+          if (cfg.published && (cfg.schemaWarnings ?? []).length > 0) {
+            toast.warning(t("projectDetail.columns.toast.sqliteRecreate"));
+          }
+        } catch {
+          // rest-api config is optional here
+        }
+      }
     },
     onError: (err) =>
       toast.error(
@@ -1547,6 +1557,10 @@ function EditColumnDialog({
     queryKey: ["validations", projectId, tableId, column.id],
     queryFn: () => api.validations.list(projectId, tableId, column.id),
   });
+  const restQ = useQuery({
+    queryKey: ["restApi", projectId, "config"],
+    queryFn: () => api.restApi.get(projectId),
+  });
 
   const addValidation = useMutation({
     mutationFn: (input: { ruleType: string; ruleValue: string; errorMessage?: string }) =>
@@ -1634,6 +1648,11 @@ function EditColumnDialog({
                 </option>
               ))}
             </Select>
+            {restQ.data?.published && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                {t("projectDetail.dialog.column.sqliteRecreateHint")}
+              </p>
+            )}
           </div>
         </div>
         <div className="grid grid-cols-3 gap-3">

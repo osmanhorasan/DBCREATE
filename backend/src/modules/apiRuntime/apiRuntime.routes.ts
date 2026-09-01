@@ -10,6 +10,7 @@ import {
   deleteClient,
   deleteRole,
   deleteUser,
+  attachSchemaWarnings,
   ensureApiProject,
   listAudit,
   listClients,
@@ -54,7 +55,7 @@ apiRuntimeRouter.get("/", async (req, res, next) => {
     const scope = getUserScope(req);
     const apiProject = await ensureProjectAndApi(projectId, scope);
     if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
-    return res.json(ok(apiProject));
+    return res.json(ok(await attachSchemaWarnings(apiProject)));
   } catch (error) {
     return next(error);
   }

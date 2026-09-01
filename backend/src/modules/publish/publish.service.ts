@@ -3,6 +3,7 @@ import {
   buildProjectDdl,
   physicalTableName,
   quoteIdent,
+  sqliteColumnDriftWarnings,
   userColumns,
   type DdlIndex,
 } from "@dbcreate/runtime-core";
@@ -115,25 +116,48 @@ export const publishProject = async (projectId: string): Promise<PublishResult |
   };
 };
 
+const loadPragmaColumns = async (phys: string) => {
+  const db = await getDb();
+  return db.all<{ name: string; type: string; notnull: number }[]>(
+    `PRAGMA table_info(${quoteIdent(phys)})`,
+  );
+};
+
+export const collectPhysicalSchemaWarnings = async (projectId: string): Promise<string[]> => {
+  const state = await getPublishState(projectId);
+  if (!state?.published) return [];
+  const slug = state.publishedSlug ?? state.slug;
+  const schema = await getRuntimeSchemaForProject(projectId);
+  if (!schema) return [];
+  const warnings: string[] = [];
+  for (const table of schema.tables) {
+    const info = await loadPragmaColumns(physicalTableName(slug, table.name));
+    if (info.length === 0) continue;
+    warnings.push(...sqliteColumnDriftWarnings(table, info));
+  }
+  return warnings;
+};
+
 const applySchemaDiff = async (
   slug: string,
   tables: TableSchema[],
 ): Promise<{ warnings: string[] }> => {
-  const db = await getDb();
   const warnings: string[] = [];
   for (const table of tables) {
     const phys = physicalTableName(slug, table.name);
-    const info = await db.all<{ name: string }[]>(`PRAGMA table_info(${quoteIdent(phys)})`);
+    const info = await loadPragmaColumns(phys);
     if (info.length === 0) continue;
+    warnings.push(...sqliteColumnDriftWarnings(table, info));
     const have = new Set(info.map((c) => c.name));
     for (const col of userColumns(table)) {
       if (have.has(col.name)) continue;
       const sql = buildAddColumnSql(slug, table, col, { physicalNames: true });
       try {
+        const db = await getDb();
         await db.exec(sql);
       } catch (err) {
         warnings.push(
-          `${table.name}.${col.name}: ALTER basarisiz (${err instanceof Error ? err.message : "hata"}). SQLite tip degisimi recreate ister.`,
+          `${table.name}.${col.name}: ALTER TABLE ADD COLUMN basarisiz (${err instanceof Error ? err.message : "hata"}).`,
         );
       }
     }

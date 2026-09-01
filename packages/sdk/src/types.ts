@@ -340,6 +340,7 @@ export type RestApiProject = {
   published: boolean;
   publishedAt: string | null;
   publishedSlug: string | null;
+  schemaWarnings?: string[];
   basePath: string | null;
   description: string | null;
   createdAt: string;

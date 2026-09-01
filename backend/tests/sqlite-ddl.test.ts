@@ -9,6 +9,7 @@ import {
   physicalTableName,
   quoteIdent,
   sanitizeIdent,
+  sqliteColumnDriftWarnings,
   type ColumnSchema,
   type TableSchema,
 } from "@dbcreate/runtime-core";
@@ -142,5 +143,26 @@ describe("SQLite DDL from schema", () => {
     ]);
     expect(sql).toBe('WHERE "title" = ? AND "title" LIKE ?');
     expect(params).toEqual(["Hello", "%el%"]);
+  });
+});
+
+describe("sqliteColumnDriftWarnings", () => {
+  it("warns on type and nullability drift, ignores matching TEXT aliases", () => {
+    const posts = table("posts", [
+      col({ name: "title", type: "string", nullable: false }),
+      col({ name: "body", type: "text", nullable: true }),
+    ]);
+    const none = sqliteColumnDriftWarnings(posts, [
+      { name: "title", type: "TEXT", notnull: 1 },
+      { name: "body", type: "TEXT", notnull: 0 },
+    ]);
+    expect(none).toEqual([]);
+
+    const drifted = sqliteColumnDriftWarnings(posts, [
+      { name: "title", type: "INTEGER", notnull: 1 },
+      { name: "body", type: "TEXT", notnull: 1 },
+    ]);
+    expect(drifted.some((w) => /posts\.title/.test(w) && /recreate/.test(w))).toBe(true);
+    expect(drifted.some((w) => /posts\.body/.test(w) && /NULL/.test(w))).toBe(true);
   });
 });
