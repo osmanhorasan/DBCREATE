@@ -22,7 +22,7 @@
     "dev:admin-runtime": "npm --prefix admin-runtime run dev",
     "dev": "concurrently --prefix \"[{name}]\" --names \"sdk,core,api,runtime,web,admin\" --prefix-colors \"cyan,blue,green,yellow,magenta,white\" \"npm run dev:sdk\" \"npm run dev:runtime-core\" \"npm run dev:backend\" \"npm run dev:api-runtime\" \"npm run dev:frontend\" \"npm run dev:admin-runtime\"",
     "test": "npm --prefix backend test",
-    "test:all": "npm --prefix backend test && npm --prefix api-runtime test && npm --prefix packages/admin-core test && npm --prefix frontend test",
+    "test:all": "npm --prefix backend test && npm --prefix api-runtime test && npm --prefix packages/admin-core test && npm --prefix frontend test && node --test scripts/doctor.test.mjs",
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
     "lint": "npm --prefix frontend run lint",
     "start": "npm --prefix backend run start",
