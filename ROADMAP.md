@@ -66,7 +66,7 @@ Görsel olarak küçük ama her sayfada hissedilen iyileştirmeler.
 - [x] **Self-hosting kılavuzu**: `docs/self-hosting.md` — PM2 ecosystem config, nginx reverse-proxy (HTTPS dahil), `sqlite3 .backup` ile cron'lu tutarlı yedek, env var referans tablosu, request-id/health/log örnekleri, güvenlik kontrol listesi.
 - [x] **README genişletmesi**: özellik tablosu, mermaid mimari diyagramı, 5-süreçli dev workflow tablosu, tüm script'ler, backend + api-runtime env referansı, badge'ler (CI, node, tests), profesyonelleşme paketi özeti.
 - [x] **GitHub Actions CI**: `.github/workflows/ci.yml` — Node 20 + 22 matrix (ubuntu-latest), concurrency cancel, npm cache (root + 5 workspace lockfile), sırayla `npm ci` × 6 → build (runtime-core → sdk → backend → api-runtime) → frontend lint + build → backend test + api-runtime test. Eski backend-only `backend/.github/workflows/ci.yml` kaldırıldı. Root'a `test:all` ve `lint` script'leri eklendi.
-- [x] **Lint hijyen pass**: React 19 + Compiler kuralları (`react-hooks/set-state-in-effect`, `preserve-caught-error`) yeni eklendi ve şu an `warn` olarak çıkıyor; ~18 yeri tek tek refactor edip rule'ları tekrar `error`'a çekmek gerek.
+- [x] **Lint hijyen pass**: `react-hooks/set-state-in-effect` ve `preserve-caught-error` `error`. `react-hooks/incompatible-library` TanStack Table/Virtualizer yüzünden `warn` kalır (kütüphane refs’i stabilize edilemez).
 - [x] **Backend test kapsamı**: 3 yeni test dosyası + 13 yeni test eklendi (toplam **68 backend testi** + 4 api-runtime).
   - `backend/tests/relations-cascade.test.ts` (5 test): relation list/delete, **kolon silindiğinde ilişki cascade**, **tablo silindiğinde kolonlar + indexler cascade**, **proje silindiğinde tüm alt kaynaklar (snapshot dahil) cascade**.
   - `backend/tests/snapshot-restore-edge.test.ts` (5 test): 404 on unknown snapshot, original project untouched after restore, **restore preserves snapshot shape even after schema edits** (yeni kolon yok olur, yeni satır görünmez), aynı snapshot birden çok kez restore edilebilir, silinen snapshot için restore 404.
@@ -112,7 +112,8 @@ DBCreate projelerinden yönetilebilir REST API üretme/sunma sistemi. Studio yö
 - [x] **`api-runtime` uygulaması**: ayrı port (default 3100), public `/p/:slug/:table` CRUD + `/p/:slug/auth/login,refresh` + `/p/:slug/me` + JWT + API client token + audit middleware.
 - [x] **Runtime OpenAPI generator**: proje şemasından runtime spec; Studio panelinden (`GET /api/projects/:projectId/rest-api/openapi.json`) ve public `/openapi/:slug.json` üzerinden erişilir. Swagger UI `GET /docs/:slug`, Postman v2.1 `GET /postman/:slug.json` ve Studio `GET /api/projects/:projectId/rest-api/postman.json`.
 - [x] **SDK + Frontend yönetim paneli**: SDK `restApi` namespace; yeni rota `/projects/:projectId/rest-api` ve `ProjectDetailPage` sol nav linki; durum/clients/users/roller/permissions/endpoint'ler/audit kartları.
-- [x] **Testler**: management endpoint'leri (`backend/tests/api-runtime-management.test.ts` 9/9), runtime CRUD + auth + permission akışı (`api-runtime/tests/runtime-crud.test.ts` 4/4), OpenAPI ve codegen scaffold testleri.
+- [x] **Testler**: management endpoint'leri (`backend/tests/api-runtime-management.test.ts` 10/10), runtime CRUD + auth + permission + docs (`api-runtime/tests/runtime-crud.test.ts` 7/7), OpenAPI ve codegen scaffold testleri. Publish SQL: `backend/tests/publish.test.ts`, DDL: `backend/tests/sqlite-ddl.test.ts`.
+- [x] **Yayınlanmış gerçek tablolar (0.9.1)**: REST enable → `pub_{slug}__{tablo}` DDL + `rows_meta` kopyası; Studio Rows ve api-runtime SQL; unpublish silmez; codegen ZIP aynı kolon DDL.
 
 ### Faz 2: Code generator (sonraki)
 

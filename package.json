@@ -1,6 +1,6 @@
 {
   "name": "dbcreate",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "description": "DBCreate Studio - no-code lokal veritabani API + UI monorepo",
   "scripts": {

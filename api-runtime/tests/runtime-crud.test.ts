@@ -119,6 +119,18 @@ describe("API Runtime dynamic CRUD", () => {
       .set("authorization", `Bearer ${userToken}`);
     expect(list.status).toBe(200);
     expect(list.body.data.data.length).toBeGreaterThan(0);
+
+    const { getDb } = await import("../../backend/src/db/sqlite");
+    const { physicalTableName, quoteIdent } = await import("@dbcreate/runtime-core");
+    const db = await getDb();
+    const phys = physicalTableName(slug, "items");
+    const info = await db.all<{ name: string }[]>(`PRAGMA table_info(${quoteIdent(phys)})`);
+    expect(info.map((c) => c.name)).toContain("title");
+    const inSql = await db.get<{ title: string }>(
+      `SELECT title FROM ${quoteIdent(phys)} WHERE title = ?`,
+      "Hello",
+    );
+    expect(inSql?.title).toBe("Hello");
   });
 
   it("returns /me for the authenticated user", async () => {

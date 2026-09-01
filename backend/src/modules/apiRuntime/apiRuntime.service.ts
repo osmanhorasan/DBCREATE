@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { getDb } from "../../db/sqlite";
 import { hashPassword, verifyPassword } from "../../shared/passwords";
 import { slugify } from "../../shared/slug";
+import { publishProject } from "../publish/publish.service";
 
 export type RuntimeAction =
   | "list"
@@ -23,6 +24,9 @@ export type ApiProject = {
   projectId: string;
   slug: string;
   enabled: boolean;
+  published: boolean;
+  publishedAt: string | null;
+  publishedSlug: string | null;
   basePath: string | null;
   description: string | null;
   createdAt: string;
@@ -95,6 +99,9 @@ type ApiProjectRow = {
   project_id: string;
   slug: string;
   enabled: number;
+  published: number | null;
+  published_at: string | null;
+  published_slug: string | null;
   base_path: string | null;
   jwt_secret: string;
   description: string | null;
@@ -168,6 +175,9 @@ const mapProject = (row: ApiProjectRow): ApiProject => ({
   projectId: row.project_id,
   slug: row.slug,
   enabled: Boolean(row.enabled),
+  published: Boolean(row.published),
+  publishedAt: row.published_at,
+  publishedSlug: row.published_slug,
   basePath: row.base_path,
   description: row.description,
   createdAt: row.created_at,
@@ -317,6 +327,9 @@ export const ensureApiProject = async (
     projectId,
     slug,
     enabled: false,
+    published: false,
+    publishedAt: null,
+    publishedSlug: null,
     basePath: null,
     description: null,
     createdAt: now,
@@ -335,7 +348,7 @@ export const updateApiProject = async (
   },
 ): Promise<
   | { ok: true; data: ApiProject }
-  | { ok: false; reason: "not_found" | "slug_conflict" }
+  | { ok: false; reason: "not_found" | "slug_conflict" | "publish_failed"; error?: string }
 > => {
   const db = await getDb();
   const existing = await getApiProjectInternal(projectId);
@@ -376,6 +389,16 @@ export const updateApiProject = async (
     now,
     existing.id,
   );
+
+  if (nextEnabled === 1) {
+    const published = await publishProject(projectId);
+    if (!published.ok) {
+      if (!existing.enabled) {
+        await db.run(`UPDATE api_projects SET enabled = 0, updated_at = ? WHERE id = ?`, now, existing.id);
+      }
+      return { ok: false, reason: "publish_failed", error: published.error };
+    }
+  }
 
   const updated = await getApiProjectInternal(projectId);
   if (!updated) return { ok: false, reason: "not_found" };

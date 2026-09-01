@@ -41,6 +41,8 @@ export type ProjectRuntimeSchema = {
   slug: string;
   basePath: string | null;
   enabled: boolean;
+  published: boolean;
+  publishedSlug: string | null;
   tables: TableSchema[];
   relations: RelationSchema[];
 };

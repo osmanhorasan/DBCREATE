@@ -73,6 +73,9 @@ apiRuntimeRouter.patch("/", async (req, res, next) => {
       if (result.reason === "slug_conflict") {
         return res.status(409).json(fail("Slug zaten kullaniliyor.", ErrorCode.CONFLICT));
       }
+      if (result.reason === "publish_failed") {
+        return res.status(400).json(fail(result.error ?? "Yayin basarisiz.", ErrorCode.VALIDATION));
+      }
       return res.status(404).json(fail("API yapilandirmasi bulunamadi.", ErrorCode.NOT_FOUND));
     }
     return res.json(ok(result.data));

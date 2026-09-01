@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.1 — 2026-09-01
+
+Yayınlanmış projelerde gerçek SQL tabloları; unpublished JSON yolu duruyor.
+
+### Medya ve zengin metin
+- Migration `019_files`, `media://` alanları, Studio ve admin-runtime medya bileşeni
+- Rich text editör (HTML kolonları)
+
+### REST runtime
+- Swagger UI `GET /docs/:slug`, Postman v2.1 `GET /postman/:slug.json`
+- Studio `GET /api/projects/:id/rest-api/postman.json`
+- FK silme aksiyonları (`CASCADE` / `SET NULL` / `RESTRICT`) runtime ve Studio’da
+
+### Yayın (2.0 çekirdek)
+- REST enable = publish: şemadan SQLite `CREATE TABLE` (`pub_{slug}__{tablo}`), `rows_meta` kopyası
+- Yayınlanmış projede Studio Rows ve `api-runtime` SQL okur/yazar (çift kaynak yok)
+- Kolon ekleme `ALTER TABLE`; unpublish tabloları silmez
+- Codegen ZIP aynı kolon DDL’ini kullanır (önek yok; ayrı dosya)
+
+### Operasyon
+- `npm run doctor` — port, `API_KEY`, data dizini
+- `.gitignore`: `api-runtime/data/`, `*.db-shm` / `*.db-wal`
+
+### Sürüm
+- Kök sürüm 0.9.1 (1.0 değil — milyon satır / SaaS iddiası yok)
+
 ## 0.9.0 — 2026-08-30
 
 Self-host ürünleşme.

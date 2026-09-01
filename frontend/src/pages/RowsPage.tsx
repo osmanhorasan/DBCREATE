@@ -28,7 +28,8 @@ import { tStatic } from "@/i18n/tStatic";
 import { useFormatNumber } from "@/i18n/format";
 import { DataTableSkeleton } from "@/components/skeletons";
 import { MediaField } from "@/components/MediaField";
-import { RichTextEditor, stripHtml } from "@/components/RichTextEditor";
+import { RichTextEditor } from "@/components/RichTextEditor";
+import { stripHtml } from "@/lib/richText";
 import {
   defaultOpFor,
   findColumnType,

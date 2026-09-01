@@ -337,6 +337,9 @@ export type RestApiProject = {
   projectId: string;
   slug: string;
   enabled: boolean;
+  published: boolean;
+  publishedAt: string | null;
+  publishedSlug: string | null;
   basePath: string | null;
   description: string | null;
   createdAt: string;
