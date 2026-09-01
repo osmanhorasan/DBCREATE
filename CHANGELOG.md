@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Operasyon
+- `npm run doctor -- --init`: eksik `.env` kopyası, zayıf `API_KEY` / `DATA_KEY` üretimi
+- Doctor: `DATA_KEY` kontrolü, yapılandırılmış port çakışması, dolu port uyarısı, `--strict`
+
 ## 0.9.1 — 2026-09-01
 
 Yayınlanmış projelerde gerçek SQL tabloları; unpublished JSON yolu duruyor.

@@ -112,6 +112,9 @@ jobs:
       - name: Test frontend
         run: npm --prefix frontend test
 
+      - name: Test doctor
+        run: node --test scripts/doctor.test.mjs
+
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 

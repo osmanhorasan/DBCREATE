@@ -5,7 +5,7 @@ Tek Linux sunucuda **PM2** veya **Docker Compose**, **nginx** reverse-proxy ve
 
 Geliştirme (Windows/macOS/Linux): `npm run install:all` → `.env.example` kopyala →
 `npm run build:runtime-core && npm run build:sdk && npm run build:admin-core` →
-`npm run dev`. Port/API_KEY kontrolü: `npm run doctor`. Windows'ta Node.js `npm.cmd` kullanın (System32 `npm` stub değil).
+`npm run dev`. Port/API_KEY kontrolü: `npm run doctor`. İlk kurulum: `npm run doctor -- --init` (eksik `.env`, `API_KEY` / `DATA_KEY`). Windows'ta Node.js `npm.cmd` kullanın (System32 `npm` stub değil).
 
 ---
 
