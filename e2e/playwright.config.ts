@@ -1,5 +1,10 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_API_KEY, E2E_API_PORT } from "./constants";
+
+/** Playwright resolves webServer.cwd against this config file, not process.cwd(). */
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export default defineConfig({
   testDir: "./tests",
@@ -32,20 +37,22 @@ export default defineConfig({
       port: E2E_API_PORT,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
+      stderr: "pipe",
       env: {
         PORT: String(E2E_API_PORT),
         API_KEY: E2E_API_KEY,
         SQLITE_PATH: "./data/e2e.db",
         LOG_LEVEL: "silent",
       },
-      cwd: process.env.CI ? "backend" : "..",
+      cwd: process.env.CI ? path.join(rootDir, "backend") : rootDir,
     },
     {
       command: "node e2e/serve-static.mjs",
       port: 5173,
       reuseExistingServer: !process.env.CI,
       timeout: 15_000,
-      cwd: "..",
+      stderr: "pipe",
+      cwd: rootDir,
     },
   ],
 });
