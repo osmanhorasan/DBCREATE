@@ -3,6 +3,7 @@ import { Router, type Request } from "express";
 import {
   applyFieldMask,
   applyGeneratedColumnDefaults,
+  collectMediaFileIdsFromValue,
   deletePhysicalRow,
   evaluatePermission,
   getPhysicalRow,
@@ -24,6 +25,7 @@ import { getDb } from "../db";
 import { getRuntime } from "../context";
 import { fail, ok } from "../response";
 import { ErrorCode } from "../errors";
+import { purgeUnreferencedMediaFiles } from "../files";
 
 type StoredRow = {
   id: string;
@@ -382,6 +384,12 @@ export const buildDataRouter = () => {
         }
 
         const db = await getDb();
+        const mediaIds = new Set<string>();
+        for (const d of plan.deletes) {
+          const snap = rowsByTable.get(d.tableId)?.find((r) => r.id === d.rowId);
+          if (!snap) continue;
+          for (const id of collectMediaFileIdsFromValue(snap.data)) mediaIds.add(id);
+        }
         await db.exec("BEGIN");
         try {
           const now = new Date().toISOString();
@@ -402,11 +410,13 @@ export const buildDataRouter = () => {
           await db.exec("ROLLBACK");
           throw error;
         }
+        await purgeUnreferencedMediaFiles(ctx.project, [...mediaIds]);
         return res.json(ok(null));
       }
 
       const deleted = await persistDelete(ctx.project, table, String(req.params.rowId));
       if (!deleted) return res.status(404).json(fail("Kayit bulunamadi.", ErrorCode.NOT_FOUND));
+      await purgeUnreferencedMediaFiles(ctx.project, collectMediaFileIdsFromValue(current.data));
       return res.json(ok(null));
     } catch (error) {
       return next(error);

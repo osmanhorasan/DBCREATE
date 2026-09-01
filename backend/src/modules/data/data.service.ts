@@ -6,6 +6,7 @@ import { fireWebhooks } from "../webhooks/webhooks.service";
 import { broadcastToProject } from "../ws/ws.service";
 import { readColumnValidations, validateWithRules } from "../validation/validation.service";
 import {
+  collectMediaFileIdsFromValue,
   isValidMediaValue,
   planOnDelete,
   relationsToPlanInput,
@@ -20,6 +21,7 @@ import {
   updatePhysicalRow,
 } from "@dbcreate/runtime-core";
 import { liveSlugForProject } from "../publish/publish.service";
+import { purgeUnreferencedMediaFiles } from "../files/files.service";
 import type {
   FilterGroup,
   FilterOp,
@@ -976,6 +978,14 @@ const applyFkDeletePlan = async (
     const data = snapshot.get(`${d.tableId}:${d.rowId}`) ?? null;
     emitSideEffects(projectId, d.tableId, "delete", d.rowId, data);
   }
+
+  const mediaIds = new Set<string>();
+  for (const d of plan.deletes) {
+    const data = snapshot.get(`${d.tableId}:${d.rowId}`);
+    if (!data) continue;
+    for (const id of collectMediaFileIdsFromValue(data)) mediaIds.add(id);
+  }
+  await purgeUnreferencedMediaFiles(projectId, [...mediaIds]);
 };
 
 export const deleteRow = async (projectId: string, tableId: string, rowId: string) => {
@@ -999,6 +1009,7 @@ export const deleteRow = async (projectId: string, tableId: string, rowId: strin
         tableId,
       });
       emitSideEffects(projectId, tableId, "delete", rowId, existing.data);
+      await purgeUnreferencedMediaFiles(projectId, collectMediaFileIdsFromValue(existing.data));
     }
     return { ok: true as const, deleted };
   }

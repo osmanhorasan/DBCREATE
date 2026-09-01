@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Medya
+- Satır silinince paylaşımsız `media://` blob’ları diskten ve `files_meta`’dan kalkar (HTTP(S) URL’lere dokunulmaz)
+
 ### Operasyon
 - `npm run doctor -- --init`: eksik `.env` kopyası, zayıf `API_KEY` / `DATA_KEY` üretimi
 - Doctor: `DATA_KEY` kontrolü, yapılandırılmış port çakışması, dolu port uyarısı, `--strict`

@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   isAllowedUploadMime,
+  publishedMediaStillReferenced,
   resolveMaxUploadBytes,
   toMediaHref,
+  unpublishedMediaStillReferenced,
+  type ProjectRuntimeSchema,
 } from "@dbcreate/runtime-core";
 import { getDb } from "./db";
 import { env } from "./config";
@@ -123,5 +126,35 @@ export const getStoredFile = async (
     return { file: mapFile(row), bytes };
   } catch {
     return null;
+  }
+};
+
+const liveSlugOf = (project: ProjectRuntimeSchema): string | null =>
+  project.published ? (project.publishedSlug ?? project.slug) : null;
+
+export const deleteStoredFile = async (projectId: string, fileId: string): Promise<void> => {
+  const db = await getDb();
+  await db.run(`DELETE FROM files_meta WHERE id = ? AND project_id = ?`, fileId, projectId);
+  try {
+    await unlink(fileAbsolutePath(projectId, fileId));
+  } catch {
+    // Missing or locked file must not undo a successful row delete.
+  }
+};
+
+export const purgeUnreferencedMediaFiles = async (
+  project: ProjectRuntimeSchema,
+  fileIds: string[],
+): Promise<void> => {
+  const unique = [...new Set(fileIds.filter((id) => id.length > 0))];
+  if (unique.length === 0) return;
+  const db = await getDb();
+  const slug = liveSlugOf(project);
+  for (const fileId of unique) {
+    const still = slug
+      ? await publishedMediaStillReferenced(db, slug, project.tables, fileId)
+      : await unpublishedMediaStillReferenced(db, project.projectId, fileId);
+    if (still) continue;
+    await deleteStoredFile(project.projectId, fileId);
   }
 };

@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   isAllowedUploadMime,
+  publishedMediaStillReferenced,
   resolveMaxUploadBytes,
   toMediaHref,
+  unpublishedMediaStillReferenced,
 } from "@dbcreate/runtime-core";
 import { getDb } from "../../db/sqlite";
 import { env } from "../../config/env";
+import { getRuntimeSchemaForProject } from "../apiRuntime/apiRuntime.schemaResolver";
+import { liveSlugForProject } from "../publish/publish.service";
 
 export type FileRecord = {
   id: string;
@@ -123,5 +127,35 @@ export const getStoredFile = async (
     return { file: mapFile(row), bytes };
   } catch {
     return null;
+  }
+};
+
+export const deleteStoredFile = async (projectId: string, fileId: string): Promise<void> => {
+  const db = await getDb();
+  await db.run(`DELETE FROM files_meta WHERE id = ? AND project_id = ?`, fileId, projectId);
+  try {
+    await unlink(fileAbsolutePath(projectId, fileId));
+  } catch {
+    // Missing or locked file must not undo a successful row delete.
+  }
+};
+
+export const purgeUnreferencedMediaFiles = async (
+  projectId: string,
+  fileIds: string[],
+): Promise<void> => {
+  const unique = [...new Set(fileIds.filter((id) => id.length > 0))];
+  if (unique.length === 0) return;
+  const db = await getDb();
+  const slug = await liveSlugForProject(projectId);
+  const schema = slug ? await getRuntimeSchemaForProject(projectId) : null;
+  for (const fileId of unique) {
+    const still = slug
+      ? schema
+        ? await publishedMediaStillReferenced(db, slug, schema.tables, fileId)
+        : true
+      : await unpublishedMediaStillReferenced(db, projectId, fileId);
+    if (still) continue;
+    await deleteStoredFile(projectId, fileId);
   }
 };

@@ -128,6 +128,31 @@ describe("API Runtime file uploads", () => {
     expect(row.body.data.avatar).toBe(`media://${fileId}`);
   });
 
+  it("deletes the blob when the last runtime row is removed", async () => {
+    const uploaded = await runtime
+      .post(`/p/${slug}/files`)
+      .set("authorization", `Bearer ${userToken}`)
+      .attach("file", TINY_PNG, { filename: "gone.png", contentType: "image/png" });
+    expect(uploaded.status).toBe(201);
+    const fileId = uploaded.body.data.id as string;
+
+    const row = await runtime
+      .post(`/p/${slug}/items`)
+      .set("authorization", `Bearer ${userToken}`)
+      .send({ avatar: `media://${fileId}` });
+    expect(row.status).toBe(201);
+
+    const del = await runtime
+      .delete(`/p/${slug}/items/${row.body.data.id}`)
+      .set("authorization", `Bearer ${userToken}`);
+    expect(del.status).toBe(200);
+
+    const got = await runtime
+      .get(`/p/${slug}/files/${fileId}`)
+      .set("authorization", `Bearer ${userToken}`);
+    expect(got.status).toBe(404);
+  });
+
   it("rejects oversized uploads", async () => {
     const huge = Buffer.alloc(10 * 1024 * 1024 + 1, 1);
     const res = await runtime
