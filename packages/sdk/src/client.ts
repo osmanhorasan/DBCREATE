@@ -32,6 +32,8 @@ import type {
   RestApiCodegenStack,
   RestApiPermissionInput,
   RestApiPermissionsResponse,
+  GraphQLExecuteResult,
+  GraphQLSchemaExport,
   RestApiProject,
   RestApiRole,
   RestApiUser,
@@ -695,6 +697,19 @@ export class Client {
         query: { dialect },
       }),
     relationActions: () => this.request<string[]>("/api/meta/relation-actions"),
+  };
+
+  graphql = {
+    execute: (
+      projectId: string,
+      body: { query: string; variables?: Record<string, unknown> },
+    ) =>
+      this.request<GraphQLExecuteResult>(`/api/projects/${projectId}/graphql`, {
+        method: "POST",
+        body,
+      }),
+    schema: (projectId: string) =>
+      this.request<GraphQLSchemaExport>(`/api/projects/${projectId}/graphql/schema`),
   };
 
   // ---------- REST API RUNTIME (management) ----------

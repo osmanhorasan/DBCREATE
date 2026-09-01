@@ -1,10 +1,8 @@
-import { buildSchema, graphql, type GraphQLSchema } from "graphql";
+import { buildSchema, graphql } from "graphql";
 import { listTables, listColumns } from "../schema/schema.service";
 import { listRows, searchRows, createRow, updateRow, deleteRow, getRowById } from "../data/data.service";
 import type { FilterGroup, SortSpec } from "../data/data.schema";
-
-type CacheEntry = { schema: GraphQLSchema; tableMap: Map<string, string> };
-const cache = new Map<string, CacheEntry>();
+import { getGraphQlCache, setGraphQlCache } from "./graphql.cache";
 
 type ListArgs = { limit?: number; offset?: number; sortBy?: string; sortDir?: string; filterField?: string; filterOp?: string; filterValue?: string };
 type SearchArgs = { limit?: number; offset?: number; sort?: string; filter?: string };
@@ -21,7 +19,7 @@ const typeToGraphQL = (colType: string): string => {
   }
 };
 
-const buildDynamicSchema = async (projectId: string): Promise<CacheEntry> => {
+const buildDynamicSchema = async (projectId: string) => {
   const tables = await listTables(projectId);
   const tableMap = new Map<string, string>();
   const typeDefs: string[] = [];
@@ -46,7 +44,16 @@ const buildDynamicSchema = async (projectId: string): Promise<CacheEntry> => {
 
   const sdl = [typeDefs.join("\n"), "type Query {", queryFields.join("\n"), "}", "type Mutation {", mutationFields.join("\n"), "}"].join("\n");
   const schema = buildSchema(sdl);
-  return { schema, tableMap };
+  return { schema, tableMap, sdl };
+};
+
+const ensureEntry = async (projectId: string) => {
+  let entry = getGraphQlCache(projectId);
+  if (!entry) {
+    entry = await buildDynamicSchema(projectId);
+    setGraphQlCache(projectId, entry);
+  }
+  return entry;
 };
 
 const buildRootValue = (projectId: string, tableMap: Map<string, string>): Record<string, unknown> => {
@@ -123,11 +130,7 @@ export const executeGraphQL = async (
   query: string,
   variables?: Record<string, unknown>,
 ): Promise<{ data?: unknown; errors?: Array<{ message: string }> }> => {
-  if (!cache.has(projectId)) {
-    const built = await buildDynamicSchema(projectId);
-    cache.set(projectId, built);
-  }
-  const { schema, tableMap } = cache.get(projectId)!;
+  const { schema, tableMap } = await ensureEntry(projectId);
   const rootValue = buildRootValue(projectId, tableMap);
 
   const result = await graphql({ schema, source: query, rootValue, variableValues: variables });
@@ -135,4 +138,9 @@ export const executeGraphQL = async (
     return { errors: result.errors.map((e) => ({ message: e.message })) };
   }
   return { data: result.data };
+};
+
+export const getGraphQlSdl = async (projectId: string): Promise<string> => {
+  const entry = await ensureEntry(projectId);
+  return entry.sdl;
 };

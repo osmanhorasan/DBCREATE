@@ -1,7 +1,14 @@
 import type { ColumnSchema, RelationSchema, TableSchema } from "./types";
 import { SQLITE_SQL_TYPES, sqliteSqlType } from "./sqliteTypes";
+import { PG_SQL_TYPES, pgSqlType, normalizePgType } from "./postgresTypes";
+import type { SqlDialect } from "./sqlDialect";
 
 export { SQLITE_SQL_TYPES, sqliteSqlType };
+export { PG_SQL_TYPES, pgSqlType, normalizePgType };
+export type { SqlDialect } from "./sqlDialect";
+
+export const canonicalSqlType = (canonical: string, dialect: SqlDialect = "sqlite"): string =>
+  dialect === "postgres" ? pgSqlType(canonical) : sqliteSqlType(canonical);
 
 export type DdlIndex = {
   name: string;
@@ -36,6 +43,26 @@ export type SqlitePragmaColumn = {
   notnull: number;
 };
 
+const sqlDefault = (column: ColumnSchema, dialect: SqlDialect = "sqlite"): string => {
+  if (column.defaultValue === null) return "";
+  const raw = column.defaultValue;
+  switch (column.type) {
+    case "int":
+    case "bigint":
+    case "decimal": {
+      const n = Number(raw);
+      return Number.isFinite(n) ? ` DEFAULT ${n}` : "";
+    }
+    case "bool":
+      if (dialect === "postgres") {
+        return ` DEFAULT ${raw === "true" || raw === "1" ? "TRUE" : "FALSE"}`;
+      }
+      return ` DEFAULT ${raw === "true" || raw === "1" ? 1 : 0}`;
+    default:
+      return ` DEFAULT ${JSON.stringify(raw)}`;
+  }
+};
+
 /** SQLite cannot ALTER COLUMN; warn when live DDL drifted from the Studio schema. */
 export const sqliteColumnDriftWarnings = (
   table: TableSchema,
@@ -63,39 +90,64 @@ export const sqliteColumnDriftWarnings = (
   return warnings;
 };
 
-const sqlDefault = (column: ColumnSchema): string => {
-  if (column.defaultValue === null) return "";
-  const raw = column.defaultValue;
-  switch (column.type) {
-    case "int":
-    case "bigint":
-    case "decimal": {
-      const n = Number(raw);
-      return Number.isFinite(n) ? ` DEFAULT ${n}` : "";
+export const pgColumnDrift = (
+  table: TableSchema,
+  cols: SqlitePragmaColumn[],
+): Array<{ column: ColumnSchema; kind: "type" | "null"; have: string; want: string }> => {
+  const live = new Map(cols.map((c) => [c.name, c]));
+  const out: Array<{ column: ColumnSchema; kind: "type" | "null"; have: string; want: string }> = [];
+  for (const col of userColumns(table)) {
+    const have = live.get(col.name);
+    if (!have) continue;
+    const wantType = normalizePgType(pgSqlType(col.type));
+    const haveType = normalizePgType(have.type);
+    if (haveType && wantType && haveType !== wantType) {
+      out.push({ column: col, kind: "type", have: haveType, want: wantType });
     }
-    case "bool":
-      return ` DEFAULT ${raw === "true" || raw === "1" ? 1 : 0}`;
-    default:
-      return ` DEFAULT ${JSON.stringify(raw)}`;
+    const wantNotNull = col.nullable ? 0 : 1;
+    if (Number(have.notnull) !== wantNotNull) {
+      out.push({ column: col, kind: "null", have: String(have.notnull), want: String(wantNotNull) });
+    }
   }
+  return out;
 };
 
-export const columnInnerDdl = (column: ColumnSchema): string => {
-  const type = sqliteSqlType(column.type);
+export const buildAlterColumnSql = (
+  slug: string,
+  table: TableSchema,
+  column: ColumnSchema,
+  kind: "type" | "null",
+  options: { physicalNames?: boolean } = {},
+): string => {
+  const physical = options.physicalNames !== false;
+  const name = tableSqlName(slug, table, physical);
+  const qCol = quoteIdent(column.name);
+  const type = pgSqlType(column.type);
+  if (kind === "type") {
+    return `ALTER TABLE ${quoteIdent(name)} ALTER COLUMN ${qCol} TYPE ${type} USING ${qCol}::${type}`;
+  }
+  if (column.nullable) {
+    return `ALTER TABLE ${quoteIdent(name)} ALTER COLUMN ${qCol} DROP NOT NULL`;
+  }
+  return `ALTER TABLE ${quoteIdent(name)} ALTER COLUMN ${qCol} SET NOT NULL`;
+};
+
+export const columnInnerDdl = (column: ColumnSchema, dialect: SqlDialect = "sqlite"): string => {
+  const type = canonicalSqlType(column.type, dialect);
   const nullable = column.nullable ? "" : " NOT NULL";
   const unique = column.isUnique ? " UNIQUE" : "";
-  return `${quoteIdent(column.name)} ${type}${nullable}${unique}${sqlDefault(column)}`;
+  return `${quoteIdent(column.name)} ${type}${nullable}${unique}${sqlDefault(column, dialect)}`;
 };
 
 /** Column list shared by live publish tables and codegen ZIP (id / createdAt / updatedAt + user cols). */
-export const buildTableColumnsSql = (table: TableSchema): string => {
+export const buildTableColumnsSql = (table: TableSchema, dialect: SqlDialect = "sqlite"): string => {
   const cols = [
     "id TEXT PRIMARY KEY",
     "createdAt TEXT NOT NULL",
     "updatedAt TEXT NOT NULL",
   ];
   for (const c of userColumns(table)) {
-    cols.push(columnInnerDdl(c));
+    cols.push(columnInnerDdl(c, dialect));
   }
   return cols.join(", ");
 };
@@ -112,6 +164,7 @@ export type BuildDdlOptions = {
   /** Live shared DB: prefix table names. Codegen dedicated DB: use schema table names. */
   physicalNames?: boolean;
   slug: string;
+  dialect?: SqlDialect;
 };
 
 export const tableSqlName = (
@@ -123,11 +176,12 @@ export const tableSqlName = (
 export const buildCreateTableSql = (
   slug: string,
   table: TableSchema,
-  options: { physicalNames?: boolean } = {},
+  options: { physicalNames?: boolean; dialect?: SqlDialect } = {},
 ): string => {
   const physical = options.physicalNames !== false;
+  const dialect = options.dialect ?? "sqlite";
   const name = tableSqlName(slug, table, physical);
-  return `CREATE TABLE IF NOT EXISTS ${quoteIdent(name)} (${buildTableColumnsSql(table)})`;
+  return `CREATE TABLE IF NOT EXISTS ${quoteIdent(name)} (${buildTableColumnsSql(table, dialect)})`;
 };
 
 export const buildIndexSql = (
@@ -179,9 +233,10 @@ export const buildProjectDdl = (
   tables: TableSchema[],
   relations: RelationSchema[],
   tableIndexes: Map<string, DdlIndex[]>,
-  options: { physicalNames?: boolean } = {},
+  options: { physicalNames?: boolean; dialect?: SqlDialect } = {},
 ): { statements: string[]; warnings: string[] } => {
   const physical = options.physicalNames !== false;
+  const dialect = options.dialect ?? "sqlite";
   const warnings: string[] = [];
   const byId = new Map(tables.map((t) => [t.id, t]));
   const colById = new Map<string, { table: TableSchema; column: ColumnSchema }>();
@@ -242,7 +297,7 @@ export const buildProjectDdl = (
           `ON DELETE ${fkActionSql(rel.onDeleteAction)} ON UPDATE ${fkActionSql(rel.onUpdateAction)}`,
       );
     }
-    const cols = buildTableColumnsSql(table);
+    const cols = buildTableColumnsSql(table, dialect);
     const extra = fks.length > 0 ? `, ${fks.join(", ")}` : "";
     const name = tableSqlName(slug, table, physical);
     statements.push(`CREATE TABLE IF NOT EXISTS ${quoteIdent(name)} (${cols}${extra})`);
@@ -260,19 +315,18 @@ export const buildAddColumnSql = (
   slug: string,
   table: TableSchema,
   column: ColumnSchema,
-  options: { physicalNames?: boolean } = {},
+  options: { physicalNames?: boolean; dialect?: SqlDialect } = {},
 ): string => {
   const physical = options.physicalNames !== false;
+  const dialect = options.dialect ?? "sqlite";
   const name = tableSqlName(slug, table, physical);
-  const type = sqliteSqlType(column.type);
-  let extra = sqlDefault(column);
+  const type = canonicalSqlType(column.type, dialect);
+  let extra = sqlDefault(column, dialect);
   if (!column.nullable && extra === "") {
-    extra =
-      column.type === "int" || column.type === "bigint" || column.type === "bool"
-        ? " DEFAULT 0"
-        : column.type === "decimal"
-          ? " DEFAULT 0"
-          : " DEFAULT ''";
+    if (column.type === "int" || column.type === "bigint") extra = " DEFAULT 0";
+    else if (column.type === "bool") extra = dialect === "postgres" ? " DEFAULT FALSE" : " DEFAULT 0";
+    else if (column.type === "decimal") extra = " DEFAULT 0";
+    else extra = " DEFAULT ''";
   }
   return `ALTER TABLE ${quoteIdent(name)} ADD COLUMN ${quoteIdent(column.name)} ${type}${extra}`;
 };

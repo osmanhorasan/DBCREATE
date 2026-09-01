@@ -161,7 +161,7 @@ DBCreate projelerinden yönetilebilir Admin Panel üretme/sunma sistemi. REST AP
 ## 9. Uzun vade
 
 - [ ] ~~**Masaüstü paketi (Tauri)**~~ — **yok.** Ürün lokal/self-host tarayıcı; Tauri bu yol haritasında kapalı.
-- [ ] **GraphQL Studio UI** — backend `POST /api/projects/:id/graphql` deneysel; Studio yüzeyi yok. REST öncelikli.
+- [x] **GraphQL Studio UI** — `POST /api/projects/:id/graphql` + Studio query yüzeyi (deneysel, REST öncelikli).
 - [x] **Multi-user collaboration**: aynı projede birden fazla kullanıcı + rol (RBAC).
   - Mevcut `project_members` tablosu + `requireProjectRole` middleware tüm route'lara bağlandı.
   - SDK: `ProjectMember`, `ProjectRole` tipleri + `client.members` namespace (list/get/add/updateRole/remove).
@@ -176,9 +176,17 @@ DBCreate projelerinden yönetilebilir Admin Panel üretme/sunma sistemi. REST AP
 
 ---
 
-## 10. 2.0 — gerçek SQL tabloları (ayrı plan, bu sürümde yok)
+## 10. 2.0 — gerçek SQL tabloları (SQLite çekirdek 0.9.1’de)
 
-Studio satırları hâlâ `rows_meta.data_json`; `api-runtime` de JSON okur. Codegen ZIP gerçek tablolar üretir — iki dünya. 2.0 hedefi: publish’te `CREATE TABLE` + satır kopyası, runtime’ın SQL’e geçmesi. Uygulama planı: [docs/plan-2.0-real-tables.md](docs/plan-2.0-real-tables.md).
+- [x] **Publish = REST enable:** şemadan SQLite `CREATE TABLE` (`pub_{slug}__{tablo}`), `rows_meta` satır kopyası.
+- [x] **Yayınlanmış proje:** Studio Rows ve `api-runtime` fiziksel SQL okur/yazar (çift kaynak yok).
+- [x] **Unpublished:** `rows_meta.data_json` duruyor.
+- [x] **ALTER ADD COLUMN**; tip/NULL kayması recreate uyarısı (SQLite `ALTER COLUMN` yok).
+- [x] **Doctor** `--init` (API_KEY / DATA_KEY, port).
+- [x] **İsteğe bağlı Postgres runtime** (`DATABASE_URL`) — Studio + api-runtime; SQLite default. Codegen ZIP SQLite kalır.
+- [x] **Plugin worker isolate** — `worker_threads` + vm; `PLUGIN_ENABLED=false` kill switch.
+
+Ayrıntı: [docs/plan-2.0-real-tables.md](docs/plan-2.0-real-tables.md).
 
 Tauri, çok kiracılı SaaS, kanban/takvim/AI: yok.
 

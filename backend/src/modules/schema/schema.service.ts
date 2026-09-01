@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "../../db/sqlite";
+import { invalidateGraphQlCache } from "../graphql/graphql.cache";
 
 type TableRow = {
   id: string;
@@ -194,6 +195,7 @@ export const createTable = async (projectId: string, name: string) => {
     now,
   );
 
+  invalidateGraphQlCache(projectId);
   return {
     ok: true as const,
     data: { id, projectId, name, createdAt: now, updatedAt: now },
@@ -210,13 +212,17 @@ export const updateTable = async (projectId: string, tableId: string, name: stri
     tableId,
     projectId,
   );
-  return (result.changes ?? 0) > 0;
+  const ok = (result.changes ?? 0) > 0;
+  if (ok) invalidateGraphQlCache(projectId);
+  return ok;
 };
 
 export const deleteTable = async (projectId: string, tableId: string) => {
   const db = await getDb();
   const result = await db.run("DELETE FROM tables_meta WHERE id = ? AND project_id = ?", tableId, projectId);
-  return (result.changes ?? 0) > 0;
+  const ok = (result.changes ?? 0) > 0;
+  if (ok) invalidateGraphQlCache(projectId);
+  return ok;
 };
 
 export const listColumns = async (projectId: string, tableId: string) => {
@@ -272,6 +278,7 @@ export const createColumn = async (projectId: string, tableId: string, input: Co
   );
 
   const created = await getColumnById(projectId, tableId, id);
+  invalidateGraphQlCache(projectId);
   return { ok: true as const, data: created };
 };
 
@@ -314,6 +321,7 @@ export const updateColumn = async (
     projectId,
     tableId,
   );
+  invalidateGraphQlCache(projectId);
   return true;
 };
 
@@ -325,7 +333,9 @@ export const deleteColumn = async (projectId: string, tableId: string, columnId:
     projectId,
     tableId,
   );
-  return (result.changes ?? 0) > 0;
+  const ok = (result.changes ?? 0) > 0;
+  if (ok) invalidateGraphQlCache(projectId);
+  return ok;
 };
 
 export const listRelations = async (projectId: string) => {

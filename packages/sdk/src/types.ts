@@ -332,6 +332,15 @@ export type Dialect = "mysql" | "postgres" | "sqlite";
 
 export type RestApiAction = "list" | "read" | "create" | "update" | "delete";
 
+export type GraphQLExecuteResult = {
+  data: unknown;
+  errors: Array<{ message: string }> | null;
+};
+
+export type GraphQLSchemaExport = {
+  sdl: string;
+};
+
 export type RestApiProject = {
   id: string;
   projectId: string;

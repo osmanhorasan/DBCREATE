@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### GraphQL
+- Studio GraphQL sayfası (sorgu kutusu, introspection, örnekler, SDL, curl); şema cache tablo/kolon değişince düşer
+
+### i18n
+- DE/ES sözlükleri TR/EN ile aynı anahtar kümesi; Settings’te “kısmi” rozeti kalktı
+
+### Plugin
+- Plugin kodu `worker_threads` + vm; `PLUGIN_ENABLED=false` duruyor (çok kiracılı jail değil)
+
+### Runtime
+- Opsiyonel `DATABASE_URL` Postgres (Studio metadata + yayınlanmış satırlar). SQLite default. Codegen ZIP SQLite kalır.
+
 ### Yayın
 - Yayınlanmış kolonda tip/NULL kayması REST API sayfasında recreate uyarısı olarak görünür; SQLite `ALTER COLUMN` uygulanmaz
 

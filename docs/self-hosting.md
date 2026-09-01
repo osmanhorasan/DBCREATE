@@ -11,7 +11,7 @@ Geliştirme (Windows/macOS/Linux): `npm run install:all` → `.env.example` kopy
 
 ## 1. Hızlı bakış
 
-Dört süreç, **aynı SQLite dosyası**:
+Dört süreç, **aynı veritabanı** (varsayılan SQLite dosyası; `DATABASE_URL` ile Postgres):
 
 | Servis            | Port | Görev                                      |
 | ----------------- | ---- | ------------------------------------------ |
@@ -20,9 +20,13 @@ Dört süreç, **aynı SQLite dosyası**:
 | `admin-runtime`   | 3200 | Dinamik admin SPA                          |
 | `frontend`        | 5173 | Studio UI (`frontend/dist`, statik)        |
 
-**Tek writer:** WAL + `busy_timeout=5000` iki sürecin aynı dosyaya yazmasına izin verir;
+**Tek writer (SQLite):** WAL + `busy_timeout=5000` iki sürecin aynı dosyaya yazmasına izin verir;
 yüksek yazma yükünde `SQLITE_BUSY` görebilirsiniz. Ölçek için tek writer (yalnız backend)
-veya Postgres tercih edin. PM2'de `instances: 1` bırakın — cluster açmayın.
+veya `DATABASE_URL` ile Postgres. PM2'de `instances: 1` bırakın — cluster açmayın.
+
+**Postgres:** `DATABASE_URL` backend ve api-runtime `.env` içinde **aynı** olmalı. Harici bağlantılar (Studio External) canlı runtime DB değildir. Codegen ZIP SQLite stack üretir. Yedek: `pg_dump`. `1.0 Postgres` iddiası yok.
+
+Plugin kodu `worker_threads` + `vm` içinde çalışır; `PLUGIN_ENABLED=false` kapalı tutar. Marketplace / çok kiracılı izolasyon yok.
 
 ---
 
@@ -73,7 +77,8 @@ cp /opt/dbcreate/.env.production /opt/dbcreate/api-runtime/.env
 | `NODE_ENV`         | hepsi       | `production` → pino JSON |
 | `API_KEY`          | backend     | Global `x-api-key` |
 | `DATA_KEY`         | backend     | Harici bağlantı parolası (AES-256-GCM). Yoksa `API_KEY` |
-| `SQLITE_PATH`      | backend + runtime | **Aynı mutlak yol** |
+| `SQLITE_PATH`      | backend + runtime | **Aynı mutlak yol** (DATABASE_URL yoksa) |
+| `DATABASE_URL`     | backend + runtime | Opsiyonel Postgres. Set ise Studio metadata + yayınlanmış satırlar PG’de. **Her iki süreçte aynı URL.** SQLite default kalır. |
 | `CORS_ORIGIN`      | backend + runtime | Virgüllü origin listesi. Production'da boş = CORS kapalı (aynı origin nginx için yeterli) |
 | `METRICS_TOKEN`    | her ikisi   | Set ise `GET /metrics` `x-metrics-token` veya `Bearer` ister; yoksa production'da yalnız loopback |
 | `PLUGIN_ENABLED`   | backend     | `false` plugin executor'ı kapatır |
@@ -228,7 +233,7 @@ pm2 start ecosystem.config.cjs
 - [ ] `/metrics` token veya localhost
 - [ ] SQLite `chmod 600`
 - [ ] HTTPS
-- [ ] `PLUGIN_ENABLED=false` veya yalnızca güvendiğiniz plugin kodu (`node:vm` sandbox değildir)
+- [ ] `PLUGIN_ENABLED=false` veya yalnızca güvendiğiniz plugin kodu (`worker_threads` + vm; çok kiracılı jail değil)
 - [ ] Harici DB parolaları `enc:v1:` ile at-rest şifreli
 - [ ] Günlük yedek + off-site kopya
 - [ ] PM2 `instances: 1`, `max_memory_restart`

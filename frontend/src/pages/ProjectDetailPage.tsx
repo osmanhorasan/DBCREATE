@@ -30,6 +30,7 @@ import {
   BookmarkPlus,
   LibraryBig,
   Globe2,
+  Braces,
   LayoutDashboard,
   Webhook,
   Eye,
@@ -251,6 +252,10 @@ export function ProjectDetailPage() {
                     : t("restApi.status.disabled")}
                 </span>
               )}
+            </Link>
+            <Link to={`/projects/${projectId}/graphql`} className={navLinkClass}>
+              <Braces className="h-3.5 w-3.5" />
+              <span className="flex-1">{t("graphql.nav")}</span>
             </Link>
             <Link to={`/projects/${projectId}/admin-panel`} className={navLinkClass}>
               <LayoutDashboard className="h-3.5 w-3.5" />
