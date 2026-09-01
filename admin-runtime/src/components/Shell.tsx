@@ -1,13 +1,46 @@
 import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { fetchManifest } from "../lib/studioClient";
-import { clearAuthState, getAuthState } from "../lib/auth";
+import {
+  Database,
+  Home,
+  LogOut,
+  Moon,
+  Monitor,
+  Sun,
+  Table2,
+} from "lucide-react";
+import { fetchManifest } from "@/lib/studioClient";
+import { clearAuthState, getAuthState } from "@/lib/auth";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { useTheme, type ThemeMode } from "@/store/theme";
+
+const NEXT_MODE: Record<ThemeMode, ThemeMode> = {
+  light: "dark",
+  dark: "system",
+  system: "light",
+};
+
+const MODE_ICON: Record<ThemeMode, typeof Sun> = {
+  light: Sun,
+  dark: Moon,
+  system: Monitor,
+};
+
+const MODE_LABEL: Record<ThemeMode, string> = {
+  light: "Açık",
+  dark: "Koyu",
+  system: "Sistem",
+};
 
 export const Shell = ({ children }: { children: ReactNode }) => {
   const { slug = "" } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const auth = getAuthState(slug);
+  const themeMode = useTheme((s) => s.mode);
+  const setThemeMode = useTheme((s) => s.setMode);
+  const ThemeIcon = MODE_ICON[themeMode];
 
   const { data: manifest } = useQuery({
     queryKey: ["manifest", slug],
@@ -20,61 +53,73 @@ export const Shell = ({ children }: { children: ReactNode }) => {
     navigate(`/a/${slug}/login`, { replace: true });
   };
 
+  const resources = (manifest?.resources ?? []).filter((r) => r.visible);
+
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      <aside className="w-64 border-r border-slate-200 bg-white flex flex-col">
-        <div className="px-4 py-4 border-b border-slate-200">
-          <Link to={`/a/${slug}`} className="block">
-            <div className="text-base font-semibold leading-tight">
+    <div className="flex h-full bg-background text-foreground">
+      <aside className="flex w-60 flex-col border-r bg-card p-4">
+        <Link to={`/a/${slug}`} className="mb-6 flex items-center gap-2 px-2">
+          <Database className="h-5 w-5 text-primary" />
+          <div className="min-w-0">
+            <div className="truncate text-base font-semibold leading-tight">
               {manifest?.project.title ?? "Admin"}
             </div>
-            <div className="text-xs text-slate-500">/a/{slug}</div>
-          </Link>
-        </div>
-        <nav className="flex-1 overflow-y-auto py-2">
+            <div className="text-[11px] text-muted-foreground">Admin paneli</div>
+          </div>
+        </Link>
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
           <NavLink
             to={`/a/${slug}`}
             end
             className={({ isActive }) =>
-              `block px-4 py-2 text-sm ${
+              cn(
+                "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
                 isActive
-                  ? "bg-slate-100 font-semibold text-slate-900"
-                  : "text-slate-700 hover:bg-slate-50"
-              }`
+                  ? "bg-accent text-accent-foreground font-medium"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+              )
             }
           >
+            <Home className="h-4 w-4" />
             Anasayfa
           </NavLink>
-          <div className="px-4 pt-4 pb-1 text-xs font-medium uppercase text-slate-400">
+          <div className="px-3 pt-4 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Kaynaklar
           </div>
-          {manifest?.resources
-            .filter((r) => r.visible)
-            .map((r) => (
-              <NavLink
-                key={r.id}
-                to={`/a/${slug}/resources/${r.tableName}`}
-                className={({ isActive }) =>
-                  `block px-4 py-2 text-sm ${
-                    isActive
-                      ? "bg-slate-100 font-semibold text-slate-900"
-                      : "text-slate-700 hover:bg-slate-50"
-                  }`
-                }
-              >
-                {r.label}
-              </NavLink>
-            ))}
+          {resources.map((r) => (
+            <NavLink
+              key={r.id}
+              to={`/a/${slug}/resources/${r.tableName}`}
+              className={({ isActive }) =>
+                cn(
+                  "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
+                  isActive
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                )
+              }
+            >
+              <Table2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">{r.label}</span>
+            </NavLink>
+          ))}
         </nav>
-        <div className="border-t border-slate-200 p-4 text-sm">
-          <div className="truncate text-slate-700">{auth?.email ?? "—"}</div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="mt-2 text-xs text-slate-500 hover:text-slate-900"
+        <div className="mt-4 flex flex-col gap-2 border-t pt-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setThemeMode(NEXT_MODE[themeMode])}
+            title={`Tema: ${MODE_LABEL[themeMode]}`}
+            className="justify-start"
           >
-            Cikis yap
-          </button>
+            <ThemeIcon className="h-4 w-4" />
+            Tema: {MODE_LABEL[themeMode]}
+          </Button>
+          <div className="truncate px-3 text-xs text-muted-foreground">{auth?.email ?? "—"}</div>
+          <Button variant="ghost" size="sm" onClick={onLogout} className="justify-start">
+            <LogOut className="h-4 w-4" />
+            Çıkış yap
+          </Button>
         </div>
       </aside>
       <main className="flex-1 overflow-y-auto">

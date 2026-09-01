@@ -86,7 +86,9 @@ export function AppShell() {
           </kbd>
         </button>
         <nav className="flex flex-1 flex-col gap-1">
-          {navLinks.map(({ to, labelKey, icon: Icon }) => (
+          {navLinks
+            .filter(({ to }) => to !== "/audit" || Boolean(user))
+            .map(({ to, labelKey, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}

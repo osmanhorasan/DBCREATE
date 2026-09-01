@@ -9,4 +9,5 @@ export const MYSQL_TYPES = {
   datetime: "DATETIME",
   json: "JSON",
   uuid: "CHAR(36)",
+  media: "TEXT",
 };

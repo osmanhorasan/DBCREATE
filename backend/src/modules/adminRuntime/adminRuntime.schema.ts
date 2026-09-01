@@ -35,6 +35,7 @@ export const adminFieldOverrideUpsertSchema = z.object({
       "password",
       "email",
       "url",
+      "media",
     ])
     .nullable()
     .optional(),

@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { Toaster } from "sonner";
+import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useT } from "@/i18n/useT";
 
@@ -14,6 +15,9 @@ const RegisterPage = lazy(() =>
 );
 const ProjectsPage = lazy(() =>
   import("@/pages/ProjectsPage").then((m) => ({ default: m.ProjectsPage })),
+);
+const ProjectLayout = lazy(() =>
+  import("@/components/layout/ProjectLayout").then((m) => ({ default: m.ProjectLayout })),
 );
 const ProjectDetailPage = lazy(() =>
   import("@/pages/ProjectDetailPage").then((m) => ({ default: m.ProjectDetailPage })),
@@ -82,6 +86,7 @@ function RouteFallback() {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <ConfirmProvider>
       <BrowserRouter>
         <ErrorBoundary>
           <Suspense fallback={<RouteFallback />}>
@@ -92,21 +97,20 @@ export default function App() {
               <Route element={<AppShell />}>
                 <Route index element={<Navigate to="/projects" replace />} />
                 <Route path="/projects" element={<ProjectsPage />} />
-                <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
-                <Route path="/projects/:projectId/snapshots" element={<SnapshotsPage />} />
-                <Route path="/projects/:projectId/relations" element={<RelationsPage />} />
-                <Route path="/projects/:projectId/export" element={<ExportPage />} />
-                <Route path="/projects/:projectId/rest-api" element={<RestApiPage />} />
-                <Route path="/projects/:projectId/admin-panel" element={<AdminPanelPage />} />
-                <Route path="/projects/:projectId/webhooks" element={<WebhooksPage />} />
-                <Route path="/projects/:projectId/views" element={<ViewsPage />} />
-                <Route path="/projects/:projectId/external" element={<ExternalConnectionsPage />} />
-                <Route path="/projects/:projectId/members" element={<MembersPage />} />
-                <Route path="/projects/:projectId/plugins" element={<PluginsPage />} />
-                <Route
-                  path="/projects/:projectId/tables/:tableId/rows"
-                  element={<RowsPage />}
-                />
+                <Route path="/projects/:projectId" element={<ProjectLayout />}>
+                  <Route index element={<ProjectDetailPage />} />
+                  <Route path="snapshots" element={<SnapshotsPage />} />
+                  <Route path="relations" element={<RelationsPage />} />
+                  <Route path="export" element={<ExportPage />} />
+                  <Route path="rest-api" element={<RestApiPage />} />
+                  <Route path="admin-panel" element={<AdminPanelPage />} />
+                  <Route path="webhooks" element={<WebhooksPage />} />
+                  <Route path="views" element={<ViewsPage />} />
+                  <Route path="external" element={<ExternalConnectionsPage />} />
+                  <Route path="members" element={<MembersPage />} />
+                  <Route path="plugins" element={<PluginsPage />} />
+                  <Route path="tables/:tableId/rows" element={<RowsPage />} />
+                </Route>
                 <Route path="/templates" element={<TemplatesPage />} />
                 <Route path="/audit" element={<AuditPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
@@ -118,6 +122,7 @@ export default function App() {
         </ErrorBoundary>
       </BrowserRouter>
       <Toaster richColors position="top-right" />
+      </ConfirmProvider>
     </QueryClientProvider>
   );
 }

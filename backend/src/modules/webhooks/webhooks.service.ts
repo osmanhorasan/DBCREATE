@@ -9,10 +9,18 @@ import {
   type WebhookOutput,
 } from "./webhooks.schema";
 
+const WEBHOOK_SELECT = `SELECT w.*,
+  (SELECT error FROM webhook_logs WHERE webhook_id = w.id ORDER BY created_at DESC LIMIT 1) AS last_error,
+  (SELECT status_code FROM webhook_logs WHERE webhook_id = w.id ORDER BY created_at DESC LIMIT 1) AS last_status_code,
+  (SELECT created_at FROM webhook_logs WHERE webhook_id = w.id ORDER BY created_at DESC LIMIT 1) AS last_attempt_at,
+  (SELECT COUNT(*) FROM webhook_logs WHERE webhook_id = w.id AND (error IS NOT NULL OR status_code IS NULL OR status_code >= 400)) AS failure_count,
+  (SELECT COUNT(*) FROM webhook_logs WHERE webhook_id = w.id) AS delivery_count
+FROM webhooks w`;
+
 export const listWebhooks = async (projectId: string): Promise<WebhookOutput[]> => {
   const db = await getDb();
   const rows = await db.all<WebhookRow[]>(
-    "SELECT * FROM webhooks WHERE project_id = ? ORDER BY created_at DESC",
+    `${WEBHOOK_SELECT} WHERE w.project_id = ? ORDER BY w.created_at DESC`,
     projectId,
   );
   return rows.map(mapWebhook);
@@ -21,7 +29,7 @@ export const listWebhooks = async (projectId: string): Promise<WebhookOutput[]> 
 export const getWebhook = async (projectId: string, webhookId: string): Promise<WebhookOutput | null> => {
   const db = await getDb();
   const row = await db.get<WebhookRow>(
-    "SELECT * FROM webhooks WHERE id = ? AND project_id = ?",
+    `${WEBHOOK_SELECT} WHERE w.id = ? AND w.project_id = ?`,
     webhookId,
     projectId,
   );

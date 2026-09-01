@@ -1,24 +1,55 @@
 import type { ResourceField } from "@dbcreate/admin-core";
+import { useCallback } from "react";
+import { useParams } from "react-router-dom";
+import { cn } from "@/lib/utils";
+import { fetchFileBlob, uploadFile } from "@/lib/runtimeClient";
+import { MediaField } from "./MediaField";
+import { RichTextEditor } from "./RichTextEditor";
 
 type Props = {
   field: ResourceField;
   value: unknown;
   onChange: (next: unknown) => void;
-  /** Relation icin secenek listesi. {id, label} */
   options?: { value: string; label: string }[];
 };
 
-const baseClass =
-  "w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10";
+const fieldClass =
+  "flex w-full rounded-md border border-border bg-card px-3 py-2 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 export const FieldInput = ({ field, value, onChange, options }: Props) => {
-  if (field.readonly && field.isPrimary) {
+  const { slug = "" } = useParams<{ slug: string }>();
+  const onUpload = useCallback((file: File) => uploadFile(slug, file), [slug]);
+  const onFetchBlob = useCallback((fileId: string) => fetchFileBlob(slug, fileId), [slug]);
+
+  if (field.inputType === "media") {
+    return (
+      <MediaField
+        value={value == null ? "" : String(value)}
+        onChange={(next) => onChange(next || null)}
+        disabled={field.readonly}
+        onUpload={onUpload}
+        onFetchBlob={onFetchBlob}
+      />
+    );
+  }
+
+  if (field.inputType === "textarea") {
+    return (
+      <RichTextEditor
+        value={value == null ? "" : String(value)}
+        onChange={(next) => onChange(next || null)}
+        disabled={field.readonly}
+      />
+    );
+  }
+
+  if (field.readonly) {
     return (
       <input
         type="text"
         value={value == null ? "" : String(value)}
         readOnly
-        className={`${baseClass} bg-slate-100 text-slate-500`}
+        className={cn(fieldClass, "bg-muted text-muted-foreground")}
       />
     );
   }
@@ -30,20 +61,10 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
           type="checkbox"
           checked={Boolean(value)}
           onChange={(e) => onChange(e.target.checked)}
+          className="h-4 w-4 rounded border-border"
         />
         <span>{field.label}</span>
       </label>
-    );
-  }
-
-  if (field.inputType === "textarea") {
-    return (
-      <textarea
-        value={value == null ? "" : String(value)}
-        onChange={(e) => onChange(e.target.value)}
-        rows={5}
-        className={baseClass}
-      />
     );
   }
 
@@ -59,7 +80,7 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
         }
         onChange={(e) => onChange(e.target.value)}
         rows={6}
-        className={`${baseClass} font-mono text-xs`}
+        className={cn(fieldClass, "font-mono text-xs")}
         placeholder='{"key":"value"}'
       />
     );
@@ -71,7 +92,7 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
         type="number"
         value={value == null || value === "" ? "" : Number(value as number)}
         onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
-        className={baseClass}
+        className={cn(fieldClass, "h-9 py-1")}
       />
     );
   }
@@ -82,7 +103,7 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
         type={field.inputType === "date" ? "date" : "datetime-local"}
         value={value == null ? "" : String(value).slice(0, field.inputType === "date" ? 10 : 16)}
         onChange={(e) => onChange(e.target.value || null)}
-        className={baseClass}
+        className={cn(fieldClass, "h-9 py-1")}
       />
     );
   }
@@ -92,9 +113,9 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
       <select
         value={value == null ? "" : String(value)}
         onChange={(e) => onChange(e.target.value || null)}
-        className={baseClass}
+        className={cn(fieldClass, "h-9 py-1")}
       >
-        <option value="">— sec —</option>
+        <option value="">— seç —</option>
         {(options ?? []).map((opt) => (
           <option key={opt.value} value={opt.value}>
             {opt.label}
@@ -115,9 +136,9 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
       <select
         value={value == null ? "" : String(value)}
         onChange={(e) => onChange(e.target.value || null)}
-        className={baseClass}
+        className={cn(fieldClass, "h-9 py-1")}
       >
-        <option value="">— sec —</option>
+        <option value="">— seç —</option>
         {parsed.map((opt) => (
           <option key={opt.value} value={opt.value}>
             {opt.label ?? opt.value}
@@ -140,7 +161,7 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
       }
       value={value == null ? "" : String(value)}
       onChange={(e) => onChange(e.target.value)}
-      className={baseClass}
+      className={cn(fieldClass, "h-9 py-1")}
     />
   );
 };

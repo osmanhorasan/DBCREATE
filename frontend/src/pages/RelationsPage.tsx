@@ -9,8 +9,10 @@ import { Dialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import type { Column, Relation, Table } from "@dbcreate/client";
+import type { MessageKey } from "@/i18n/messages";
 import { ArrowLeft, ArrowRight, Link2, Minus, Plus, Trash2 } from "lucide-react";
 import { useT } from "@/i18n/useT";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 
 const FALLBACK_ACTIONS = [
   "NO ACTION",
@@ -33,6 +35,14 @@ type CanvasPosition = { x: number; y: number };
 type DragState = { tableId: string; dx: number; dy: number } | null;
 type PanState = { x: number; y: number };
 type PanDragState = { startX: number; startY: number; startPan: PanState } | null;
+
+const actionMessageKey = (action: string): MessageKey => {
+  if (action === "CASCADE") return "relations.action.CASCADE";
+  if (action === "SET NULL") return "relations.action.SET NULL";
+  if (action === "SET DEFAULT") return "relations.action.SET DEFAULT";
+  if (action === "RESTRICT") return "relations.action.RESTRICT";
+  return "relations.action.NO ACTION";
+};
 
 const CARD_WIDTH = 260;
 const HEADER_HEIGHT = 54;
@@ -58,6 +68,7 @@ export function RelationsPage() {
   const api = useApi();
   const qc = useQueryClient();
   const t = useT();
+  const ask = useAskConfirm();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<RelationForm>(emptyForm);
@@ -667,7 +678,11 @@ export function RelationsPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => {
-                      if (confirm(t("relations.deleteConfirm"))) deleteMut.mutate(rel.id);
+                      ask({
+                        title: t("common.delete"),
+                        description: t("relations.deleteConfirm"),
+                        onConfirm: () => deleteMut.mutate(rel.id),
+                      });
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -777,27 +792,28 @@ export function RelationsPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label>ON DELETE</Label>
+              <Label>{t("relations.dialog.onDelete")}</Label>
               <Select
                 value={form.onDeleteAction}
                 onChange={(e) => setForm({ ...form, onDeleteAction: e.target.value })}
               >
                 {actions.map((a) => (
                   <option key={a} value={a}>
-                    {a}
+                    {t(actionMessageKey(a))}
                   </option>
                 ))}
               </Select>
+              <p className="text-xs text-muted-foreground">{t("relations.dialog.onDeleteHelp")}</p>
             </div>
             <div className="space-y-2">
-              <Label>ON UPDATE</Label>
+              <Label>{t("relations.dialog.onUpdate")}</Label>
               <Select
                 value={form.onUpdateAction}
                 onChange={(e) => setForm({ ...form, onUpdateAction: e.target.value })}
               >
                 {actions.map((a) => (
                   <option key={a} value={a}>
-                    {a}
+                    {t(actionMessageKey(a))}
                   </option>
                 ))}
               </Select>

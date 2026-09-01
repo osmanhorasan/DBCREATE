@@ -165,7 +165,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         });
       }
     }
-    return base;
+    return user ? base : base.filter((item) => item.id !== "nav.audit");
   }, [navigate, setThemeMode, user, clearAuth, projectsQ.data, tt]);
 
   const filtered = useMemo(() => {

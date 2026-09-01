@@ -78,6 +78,9 @@ describe("Webhook CRUD", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.length).toBe(1);
     expect(res.body.data[0].id).toBe(webhookId);
+    expect(res.body.data[0].lastError).toBeNull();
+    expect(res.body.data[0].failedDeliveries).toBe(0);
+    expect(res.body.data[0].deliveryCount).toBe(0);
   });
 
   it("gets a single webhook", async () => {
@@ -127,6 +130,34 @@ describe("Webhook CRUD", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.logs).toEqual([]);
     expect(res.body.data.total).toBe(0);
+  });
+
+  it("exposes last error and failed delivery count on the webhook", async () => {
+    const { randomUUID } = await import("node:crypto");
+    const { getDb } = await import("../src/db/sqlite");
+    const db = await getDb();
+    await db.run(
+      `INSERT INTO webhook_logs (id, webhook_id, event, url, status_code, request_body, response_body, error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      randomUUID(),
+      webhookId,
+      "create",
+      "https://example.com/hook",
+      null,
+      "{}",
+      null,
+      "fetch failed",
+      new Date().toISOString(),
+    );
+
+    const res = await api
+      .get(`/api/projects/${projectId}/webhooks/${webhookId}`)
+      .set("x-api-key", API_KEY);
+    expect(res.status).toBe(200);
+    expect(res.body.data.lastError).toBe("fetch failed");
+    expect(res.body.data.lastStatusCode).toBeNull();
+    expect(res.body.data.failedDeliveries).toBe(1);
+    expect(res.body.data.deliveryCount).toBe(1);
   });
 
   it("deletes a webhook", async () => {

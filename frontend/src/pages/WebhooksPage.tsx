@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "@/lib/api";
 import { useT } from "@/i18n/useT";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import { toastApiError } from "@/lib/apiError";
 import { toast } from "sonner";
 import type { Webhook, WebhookEvent } from "@dbcreate/client";
@@ -120,6 +121,7 @@ function WebhookDialog({
 export function WebhooksPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const t = useT();
+  const ask = useAskConfirm();
   const api = useApi();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -192,9 +194,11 @@ export function WebhooksPage() {
                       <Eye className="h-4 w-4" />
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => {
-                      if (confirm(t("webhooks.deleteConfirm", { name: wh.name }))) {
-                        deleteMutation.mutate(wh.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("webhooks.deleteConfirm", { name: wh.name }),
+                        onConfirm: () => deleteMutation.mutate(wh.id),
+                      });
                     }}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -206,6 +210,28 @@ export function WebhooksPage() {
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{wh.events.join(", ")}</span>
                   {wh.tableId && <Badge variant="outline" className="text-xs">{wh.tableId}</Badge>}
+                </div>
+                <div className="mt-2 space-y-1 text-xs">
+                  {wh.failedDeliveries > 0 ? (
+                    <p className="text-destructive">
+                      {t("webhooks.failedDeliveries", { count: wh.failedDeliveries })}
+                      {wh.lastError ||
+                      (wh.lastStatusCode != null && wh.lastStatusCode >= 400)
+                        ? ` — ${t("webhooks.lastError")}: ${
+                            wh.lastError ?? `HTTP ${wh.lastStatusCode}`
+                          }`
+                        : ""}
+                    </p>
+                  ) : (
+                    <p className="text-muted-foreground">{t("webhooks.noDeliveries")}</p>
+                  )}
+                  {wh.lastAttemptAt && (
+                    <p className="text-muted-foreground">
+                      {t("webhooks.lastAttempt", {
+                        time: new Date(wh.lastAttemptAt).toLocaleString(),
+                      })}
+                    </p>
+                  )}
                 </div>
 
                 {logsWebhookId === wh.id && logsData && (

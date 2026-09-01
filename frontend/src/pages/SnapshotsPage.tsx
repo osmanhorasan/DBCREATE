@@ -25,6 +25,7 @@ import type {
   SnapshotTableDiff,
 } from "@dbcreate/client";
 import { useT } from "@/i18n/useT";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import { useFormatDate } from "@/i18n/format";
 
 export function SnapshotsPage() {
@@ -33,6 +34,7 @@ export function SnapshotsPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const t = useT();
+  const ask = useAskConfirm();
   const formatDate = useFormatDate();
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
@@ -146,7 +148,11 @@ export function SnapshotsPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => {
-                      if (confirm(t("snapshots.row.deleteConfirm"))) delMut.mutate(s.id);
+                      ask({
+                        title: t("common.delete"),
+                        description: t("snapshots.row.deleteConfirm"),
+                        onConfirm: () => delMut.mutate(s.id),
+                      });
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

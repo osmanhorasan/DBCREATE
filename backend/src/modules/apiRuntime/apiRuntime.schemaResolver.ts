@@ -1,6 +1,7 @@
 import type {
   ColumnSchema,
   ProjectRuntimeSchema,
+  RelationSchema,
   TableSchema,
 } from "@dbcreate/runtime-core";
 import { getDb } from "../../db/sqlite";
@@ -70,6 +71,29 @@ export const getRuntimeSchemaForProject = async (
     columns: byTable.get(t.id) ?? [],
   }));
 
+  const relationRows = await db.all<
+    {
+      source_table_id: string;
+      source_column_id: string;
+      target_table_id: string;
+      target_column_id: string;
+      on_delete_action: string;
+      on_update_action: string;
+    }[]
+  >(
+    `SELECT source_table_id, source_column_id, target_table_id, target_column_id, on_delete_action, on_update_action
+       FROM relations_meta WHERE project_id = ?`,
+    api.project_id,
+  );
+  const relations: RelationSchema[] = relationRows.map((r) => ({
+    sourceTableId: r.source_table_id,
+    sourceColumnId: r.source_column_id,
+    targetTableId: r.target_table_id,
+    targetColumnId: r.target_column_id,
+    onDeleteAction: r.on_delete_action,
+    onUpdateAction: r.on_update_action,
+  }));
+
   return {
     projectId: api.project_id,
     apiProjectId: api.id,
@@ -77,5 +101,6 @@ export const getRuntimeSchemaForProject = async (
     basePath: api.base_path,
     enabled: Boolean(api.enabled),
     tables: tableSchemas,
+    relations,
   };
 };

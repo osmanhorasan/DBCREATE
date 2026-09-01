@@ -26,7 +26,7 @@ docsRouter.get("/openapi.json", (req, res) => {
 
 docsRouter.get("/postman.json", (req, res) => {
   const spec = getSpec(req);
-  const collection = buildPostmanCollection(spec);
+  const collection = buildPostmanCollection(spec, { auth: "studio" });
   if (req.query.download === "true") {
     res.setHeader(
       "Content-Disposition",

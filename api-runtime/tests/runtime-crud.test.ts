@@ -144,4 +144,48 @@ describe("API Runtime dynamic CRUD", () => {
       .set("authorization", `Bearer ${userToken}`);
     expect([200, 503]).toContain(res.status);
   });
+
+  it("serves OpenAPI JSON without auth", async () => {
+    const res = await runtime.get(`/openapi/${slug}.json`);
+    expect(res.status).toBe(200);
+    expect(res.body.openapi).toBe("3.0.3");
+    expect(res.body.paths["/auth/login"]).toBeTruthy();
+    expect(res.body.paths["/files"]).toBeTruthy();
+    expect(res.body.servers?.[0]?.url).toBe(`/p/${slug}`);
+  });
+
+  it("serves Swagger UI for the project slug", async () => {
+    const res = await runtime.get(`/docs/${slug}`);
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/text\/html/);
+    expect(res.text).toContain("swagger-ui");
+    expect(res.text).toContain(`/openapi/${slug}.json`);
+
+    const missing = await runtime.get("/docs/does-not-exist-slug");
+    expect(missing.status).toBe(404);
+  });
+
+  it("serves a Postman v2.1 collection grouped by tag", async () => {
+    const res = await runtime.get(`/postman/${slug}.json`);
+    expect(res.status).toBe(200);
+    expect(res.body.info.schema).toContain("collection/v2.1.0");
+    const variableKeys = (res.body.variable as Array<{ key: string }>).map(
+      (v) => v.key,
+    );
+    expect(variableKeys).toContain("baseUrl");
+    expect(variableKeys).toContain("token");
+    expect(variableKeys).toContain("apiToken");
+    expect(variableKeys).not.toContain("apiKey");
+    expect(Array.isArray(res.body.item)).toBe(true);
+    expect(
+      res.body.item.some((folder: { item?: unknown[] }) => Array.isArray(folder.item)),
+    ).toBe(true);
+
+    const download = await runtime.get(`/postman/${slug}.json`).query({ download: true });
+    expect(download.status).toBe(200);
+    expect(download.headers["content-disposition"]).toContain("attachment");
+    expect(download.headers["content-disposition"]).toContain(
+      `${slug}-postman-collection.json`,
+    );
+  });
 });

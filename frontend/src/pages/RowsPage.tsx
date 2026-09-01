@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   flexRender,
   getCoreRowModel,
@@ -13,16 +13,22 @@ import {
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useApi } from "@/lib/api";
+import { markFirstHourRows } from "@/lib/firstHour";
+import { isAutoFilledOnCreate, isReadOnlyOnEdit, visibleFormColumns } from "@/lib/autoColumns";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/i18n/useT";
+import { tStatic } from "@/i18n/tStatic";
 import { useFormatNumber } from "@/i18n/format";
 import { DataTableSkeleton } from "@/components/skeletons";
+import { MediaField } from "@/components/MediaField";
+import { RichTextEditor, stripHtml } from "@/components/RichTextEditor";
 import {
   defaultOpFor,
   findColumnType,
@@ -31,7 +37,7 @@ import {
   OP_LABEL,
   type FilterOp,
 } from "@/lib/filterOps";
-import type { Column, FilterCondition, FilterGroup, Row, SortSpec } from "@dbcreate/client";
+import type { Column, FilterCondition, FilterGroup, Relation, Row, SortSpec } from "@dbcreate/client";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -122,7 +128,7 @@ function coerceCsvValue(column: Column, raw: string): unknown {
   if (column.type === "int" || column.type === "bigint" || column.type === "decimal") {
     const numberValue = Number(value);
     if (Number.isNaN(numberValue)) {
-      throw new Error(`${column.name} sayisal olmali: ${value}`);
+      throw new Error(tStatic("rows.coerce.numericValue", { name: column.name, value }));
     }
     return numberValue;
   }
@@ -130,14 +136,16 @@ function coerceCsvValue(column: Column, raw: string): unknown {
     const normalized = value.toLowerCase();
     if (["true", "1", "yes", "evet"].includes(normalized)) return true;
     if (["false", "0", "no", "hayir", "hayır"].includes(normalized)) return false;
-    throw new Error(`${column.name} boolean olmali: ${value}`);
+    throw new Error(tStatic("rows.coerce.booleanValue", { name: column.name, value }));
   }
   if (column.type === "json") return JSON.parse(value);
   return value;
 }
 
-function isInlineEditableColumn(column: Column): boolean {
-  return column.type !== "json";
+function isInlineEditableColumn(column: Column, isRelation = false): boolean {
+  if (column.type === "json" || column.type === "text") return false;
+  if (isAutoFilledOnCreate(column, isRelation)) return false;
+  return true;
 }
 
 function formatCellValue(value: unknown): string {
@@ -146,20 +154,63 @@ function formatCellValue(value: unknown): string {
   return String(value);
 }
 
+function StudioMediaCell({
+  projectId,
+  value,
+  compact,
+  onChange,
+  disabled,
+  pickLabel,
+  urlLabel,
+  clearLabel,
+}: {
+  projectId: string;
+  value: unknown;
+  compact?: boolean;
+  onChange?: (next: string) => void;
+  disabled?: boolean;
+  pickLabel?: string;
+  urlLabel?: string;
+  clearLabel?: string;
+}) {
+  const api = useApi();
+  const onUpload = useCallback(
+    (file: File) => api.files.upload(projectId, file),
+    [api, projectId],
+  );
+  const onFetchBlob = useCallback(
+    (fileId: string) => api.files.getBlob(projectId, fileId),
+    [api, projectId],
+  );
+  return (
+    <MediaField
+      compact={compact}
+      value={value == null ? "" : String(value)}
+      onChange={onChange ?? (() => undefined)}
+      disabled={disabled ?? !onChange}
+      onUpload={onUpload}
+      onFetchBlob={onFetchBlob}
+      pickLabel={pickLabel}
+      urlLabel={urlLabel}
+      clearLabel={clearLabel}
+    />
+  );
+}
+
 function coerceInlineValue(column: Column, raw: string): unknown {
   if (raw === "") {
     if (column.nullable) return null;
-    throw new Error(`${column.name} bos olamaz`);
+    throw new Error(tStatic("rows.coerce.required", { name: column.name }));
   }
   if (column.type === "int" || column.type === "bigint" || column.type === "decimal") {
     const numberValue = Number(raw);
-    if (Number.isNaN(numberValue)) throw new Error(`${column.name} sayisal olmali`);
+    if (Number.isNaN(numberValue)) throw new Error(tStatic("rows.coerce.numeric", { name: column.name }));
     return numberValue;
   }
   if (column.type === "bool") {
     if (raw === "true") return true;
     if (raw === "false") return false;
-    throw new Error(`${column.name} boolean olmali`);
+    throw new Error(tStatic("rows.coerce.boolean", { name: column.name }));
   }
   return raw;
 }
@@ -168,7 +219,7 @@ function csvToRows(parsed: ParsedCsv, columns: Column[]): Array<Record<string, u
   const columnByName = new Map(columns.map((column) => [column.name, column]));
   const matchedHeaders = parsed.headers.filter((header) => columnByName.has(header));
   if (matchedHeaders.length === 0) {
-    throw new Error("CSV basliklari tablo kolonlariyla eslesmiyor.");
+    throw new Error(tStatic("rows.coerce.csvHeaders"));
   }
 
   return parsed.rows.map((csvRow, rowIndex) => {
@@ -181,8 +232,8 @@ function csvToRows(parsed: ParsedCsv, columns: Column[]): Array<Record<string, u
         const value = coerceCsvValue(column, rawValue);
         if (value !== undefined) data[column.name] = value;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Bilinmeyen parse hatasi";
-        throw new Error(`Satir ${rowIndex + 2}: ${message}`, { cause: err });
+        const message = err instanceof Error ? err.message : tStatic("errorCode.fallback");
+        throw new Error(tStatic("rows.coerce.csvRow", { n: rowIndex + 2, message }), { cause: err });
       }
     }
     return data;
@@ -210,7 +261,7 @@ function parseJsonItems(text: string): Array<Record<string, unknown>> {
   if (data && typeof data === "object" && !Array.isArray(data)) {
     return [data as Record<string, unknown>];
   }
-  throw new Error("JSON bir nesne ya da nesne dizisi olmali.");
+  throw new Error(tStatic("rows.coerce.jsonShape"));
 }
 
 function getJsonHeaders(items: Array<Record<string, unknown>>): string[] {
@@ -228,7 +279,7 @@ function coerceJsonValue(column: Column, raw: unknown): unknown {
     if (typeof raw === "number") return raw;
     const numberValue = Number(String(raw).trim());
     if (Number.isNaN(numberValue)) {
-      throw new Error(`${column.name} sayisal olmali: ${String(raw)}`);
+      throw new Error(tStatic("rows.coerce.numericValue", { name: column.name, value: String(raw) }));
     }
     return numberValue;
   }
@@ -237,7 +288,7 @@ function coerceJsonValue(column: Column, raw: unknown): unknown {
     const normalized = String(raw).toLowerCase().trim();
     if (["true", "1", "yes", "evet"].includes(normalized)) return true;
     if (["false", "0", "no", "hayir", "hayır"].includes(normalized)) return false;
-    throw new Error(`${column.name} boolean olmali: ${String(raw)}`);
+    throw new Error(tStatic("rows.coerce.booleanValue", { name: column.name, value: String(raw) }));
   }
   if (column.type === "json") {
     if (typeof raw === "string") {
@@ -261,7 +312,7 @@ function jsonToRows(
   const headers = getJsonHeaders(items);
   const matchedHeaders = headers.filter((header) => columnByName.has(header));
   if (matchedHeaders.length === 0) {
-    throw new Error("JSON anahtarlari tablo kolonlariyla eslesmiyor.");
+    throw new Error(tStatic("rows.coerce.jsonHeaders"));
   }
 
   const rows = items.map((item, index) => {
@@ -273,8 +324,8 @@ function jsonToRows(
         const value = coerceJsonValue(column, item[header]);
         if (value !== undefined) data[column.name] = value;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Bilinmeyen parse hatasi";
-        throw new Error(`Kayit ${index + 1}: ${message}`, { cause: err });
+        const message = err instanceof Error ? err.message : tStatic("errorCode.fallback");
+        throw new Error(tStatic("rows.coerce.jsonRow", { n: index + 1, message }), { cause: err });
       }
     }
     return data;
@@ -285,9 +336,12 @@ function jsonToRows(
 
 export function RowsPage() {
   const { projectId = "", tableId = "" } = useParams<{ projectId: string; tableId: string }>();
+  const [searchParams] = useSearchParams();
+  const viewId = searchParams.get("view");
   const api = useApi();
   const qc = useQueryClient();
   const t = useT();
+  const ask = useAskConfirm();
   const formatNumber = useFormatNumber();
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -305,14 +359,6 @@ export function RowsPage() {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(`dbcreate.firstHour.rows.${projectId}`, "1");
-    } catch {
-      // ignore
-    }
-  }, [projectId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -387,6 +433,32 @@ export function RowsPage() {
     queryKey: ["columns", projectId, tableId],
     queryFn: () => api.columns.list(projectId, tableId),
   });
+  const viewQ = useQuery({
+    queryKey: ["view", projectId, viewId],
+    queryFn: () => api.views.get(projectId, viewId!),
+    enabled: !!viewId,
+  });
+  const relationsQ = useQuery({
+    queryKey: ["relations", projectId],
+    queryFn: () => api.relations.list(projectId),
+  });
+  const relationByColumnId = useMemo(() => {
+    const map = new Map<string, Relation>();
+    for (const rel of relationsQ.data ?? []) {
+      if (rel.sourceTableId === tableId) map.set(rel.sourceColumnId, rel);
+    }
+    return map;
+  }, [relationsQ.data, tableId]);
+
+  useEffect(() => {
+    if (!viewQ.data) return;
+    const f = viewQ.data.filter;
+    if (f && typeof f === "object" && f !== null && "logic" in f && "conditions" in f) {
+      setFilter(f as FilterGroup);
+    }
+    const s = viewQ.data.sort;
+    if (Array.isArray(s)) setSort(s as SortSpec);
+  }, [viewQ.data]);
 
   const cursor = page > 0 ? cursors[page - 1] : undefined;
 
@@ -424,6 +496,7 @@ export function RowsPage() {
   const createRow = useMutation({
     mutationFn: (data: Record<string, unknown>) => api.rows.create(projectId, tableId, data),
     onSuccess: () => {
+      markFirstHourRows(projectId);
       qc.invalidateQueries({ queryKey: ["rows", projectId, tableId] });
       toast.success(t("rows.toast.created"));
     },
@@ -450,6 +523,7 @@ export function RowsPage() {
     mutationFn: (rows: Array<Record<string, unknown>>) =>
       api.rows.bulk(projectId, tableId, rows, true),
     onSuccess: (result) => {
+      if (result.inserted.length > 0) markFirstHourRows(projectId);
       qc.invalidateQueries({ queryKey: ["rows", projectId, tableId] });
       const failed = result.failed.length;
       const inserted = result.inserted.length;
@@ -473,10 +547,6 @@ export function RowsPage() {
 
   const sortRef = useRef(sort);
   sortRef.current = sort;
-  const editingCellRef = useRef(editingCell);
-  editingCellRef.current = editingCell;
-  const inlineSavingRef = useRef(inlineSaving);
-  inlineSavingRef.current = inlineSaving;
   const updateRowMutateRef = useRef(updateRow.mutateAsync);
   updateRowMutateRef.current = updateRow.mutateAsync;
   const deleteRowMutateRef = useRef(deleteRow.mutate);
@@ -525,9 +595,9 @@ export function RowsPage() {
       id: "_select",
       enableHiding: false,
       enableResizing: false,
-      size: 36,
-      minSize: 36,
-      maxSize: 36,
+      size: 48,
+      minSize: 48,
+      maxSize: 48,
       header: ({ table }) => (
         <input
           type="checkbox"
@@ -581,15 +651,22 @@ export function RowsPage() {
           );
         },
         cell: ({ row, getValue }) => {
+          const relation = relationByColumnId.get(col.id);
           const active =
-            editingCellRef.current?.rowId === row.original.id &&
-            editingCellRef.current.columnName === col.name;
+            editingCell?.rowId === row.original.id &&
+            editingCell.columnName === col.name;
           if (active) {
             return (
               <InlineCellEditor
                 column={col}
                 initialValue={row.original.data[col.name]}
-                saving={inlineSavingRef.current}
+                saving={inlineSaving}
+                projectId={projectId}
+                relation={
+                  relation
+                    ? { projectId, targetTableId: relation.targetTableId }
+                    : null
+                }
                 onCancel={() => setEditingCell(null)}
                 onSave={(raw) => saveInlineCell(row.original, col, raw)}
               />
@@ -597,11 +674,37 @@ export function RowsPage() {
           }
 
           const v = getValue();
+          if (relation) {
+            return (
+              <RelationValue
+                projectId={projectId}
+                targetTableId={relation.targetTableId}
+                value={v}
+              />
+            );
+          }
           if (v === null || v === undefined) {
             return <span className="text-muted-foreground">null</span>;
           }
           if (typeof v === "boolean") return v ? "true" : "false";
           if (typeof v === "object") return JSON.stringify(v);
+          if (col.type === "media") {
+            return (
+              <StudioMediaCell
+                projectId={projectId}
+                value={v}
+                compact
+              />
+            );
+          }
+          if (col.type === "text") {
+            const plain = stripHtml(String(v));
+            return (
+              <span className="line-clamp-2 text-muted-foreground">
+                {plain || String(v)}
+              </span>
+            );
+          }
           return String(v);
         },
       })),
@@ -609,9 +712,9 @@ export function RowsPage() {
         id: "_actions",
         enableHiding: false,
         enableResizing: false,
-        size: 140,
-        minSize: 120,
-        maxSize: 200,
+        size: 148,
+        minSize: 148,
+        maxSize: 148,
         header: "",
         cell: ({ row }) => (
           <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
@@ -625,7 +728,11 @@ export function RowsPage() {
               variant="ghost"
               size="icon"
               onClick={() => {
-                if (confirm(t("rows.row.deleteConfirm"))) deleteRowMutateRef.current(row.original.id);
+                ask({
+                  title: t("common.delete"),
+                  description: t("rows.row.deleteConfirm"),
+                  onConfirm: () => deleteRowMutateRef.current(row.original.id),
+                });
               }}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -634,7 +741,7 @@ export function RowsPage() {
         ),
       },
     ];
-  }, [columnsQ.data, handleSort, t, saveInlineCell]);
+  }, [columnsQ.data, handleSort, t, saveInlineCell, ask, relationByColumnId, projectId, editingCell, inlineSaving]);
 
   const tableData = rowsQ.data?.data ?? EMPTY_ROWS;
 
@@ -678,6 +785,9 @@ export function RowsPage() {
           <h2 className="text-xl font-semibold">{tableQ.data?.name}</h2>
           <p className="text-xs text-muted-foreground">
             {meta ? t("rows.recordCount", { count: formatNumber(meta.total ?? 0) }) : t("common.loading")}
+            {viewQ.data && (
+              <span className="ml-2 text-primary">{t("rows.view.applied", { name: viewQ.data.name })}</span>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
@@ -738,13 +848,11 @@ export function RowsPage() {
               size="sm"
               disabled={bulkDelete.isPending}
               onClick={() => {
-                if (
-                  confirm(
-                    t("rows.bulkDelete.confirm", { count: selectedIds.length }),
-                  )
-                ) {
-                  bulkDelete.mutate(selectedIds);
-                }
+                ask({
+                  title: t("common.delete"),
+                  description: t("rows.bulkDelete.confirm", { count: selectedIds.length }),
+                  onConfirm: () => bulkDelete.mutate(selectedIds),
+                });
               }}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -776,6 +884,7 @@ export function RowsPage() {
           resizeTitle={t("rows.resizeTitle")}
           onRowEdit={(row) => setEditingRow(row)}
           onCellEdit={(rowId, columnName) => setEditingCell({ rowId, columnName })}
+          relationByColumnId={relationByColumnId}
         />
       )}
 
@@ -833,6 +942,10 @@ export function RowsPage() {
           open={createOpen}
           onClose={() => setCreateOpen(false)}
           columns={columnsQ.data}
+          projectId={projectId}
+          tableId={tableId}
+          relations={relationsQ.data ?? []}
+          mode="create"
           title={t("rows.dialog.create")}
           onSubmit={async (data) => {
             await createRow.mutateAsync(data);
@@ -845,6 +958,10 @@ export function RowsPage() {
           open={!!editingRow}
           onClose={() => setEditingRow(null)}
           columns={columnsQ.data}
+          projectId={projectId}
+          tableId={tableId}
+          relations={relationsQ.data ?? []}
+          mode="edit"
           title={t("rows.dialog.edit")}
           initial={editingRow.data}
           onSubmit={async (data) => {
@@ -858,6 +975,10 @@ export function RowsPage() {
           open={!!duplicatingRow}
           onClose={() => setDuplicatingRow(null)}
           columns={columnsQ.data}
+          projectId={projectId}
+          tableId={tableId}
+          relations={relationsQ.data ?? []}
+          mode="create"
           title={t("rows.dialog.copy")}
           initial={duplicatingRow.data}
           onSubmit={async (data) => {
@@ -954,6 +1075,7 @@ type DataTableBodyProps = {
   resizeTitle: string;
   onRowEdit: (row: Row) => void;
   onCellEdit: (rowId: string, columnName: string) => void;
+  relationByColumnId: Map<string, Relation>;
 };
 
 function DataTableBody({
@@ -966,11 +1088,43 @@ function DataTableBody({
   resizeTitle,
   onRowEdit,
   onCellEdit,
+  relationByColumnId,
 }: DataTableBodyProps) {
   const tableRows = table.getRowModel().rows;
   const headerGroups = table.getHeaderGroups();
-  const tableWidth = table.getCenterTotalSize();
+  const leafColumns = table.getVisibleLeafColumns();
+  const selectColPx = 48;
+  const actionsColPx = 148;
+  const fluidTotal = Math.max(
+    leafColumns
+      .filter((c) => c.id !== "_select" && c.id !== "_actions")
+      .reduce((sum, c) => sum + c.getSize(), 0),
+    1,
+  );
+  const columnPixelWidth = Math.max(table.getCenterTotalSize(), 1);
   const useVirtual = tableRows.length > VIRTUAL_THRESHOLD;
+  const tableStyle = {
+    tableLayout: "fixed" as const,
+    width: "100%",
+    minWidth: columnPixelWidth,
+  };
+  const columnBox = (columnId: string, size: number) => {
+    if (columnId === "_select") {
+      return { width: selectColPx, minWidth: selectColPx, maxWidth: selectColPx };
+    }
+    if (columnId === "_actions") {
+      return { width: actionsColPx, minWidth: actionsColPx, maxWidth: actionsColPx };
+    }
+    return {
+      width: `calc((100% - ${selectColPx + actionsColPx}px) * ${size / fluidTotal})`,
+    };
+  };
+  const cellPad = (columnId: string) =>
+    columnId === "_select"
+      ? "px-2 py-2 text-center"
+      : columnId === "_actions"
+        ? "px-2 py-2"
+        : "px-4 py-2";
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // TanStack virtualizer hook is intentionally used outside compiler memoization.
@@ -994,10 +1148,10 @@ function DataTableBody({
           {g.headers.map((h) => (
             <th
               key={h.id}
-              className="group relative bg-muted/30 px-4 py-2 text-left"
-              style={{ width: h.getSize() }}
+              className={`group relative bg-muted/30 text-left ${cellPad(h.column.id)}`}
+              style={columnBox(h.column.id, h.getSize())}
             >
-              <div className="truncate">
+              <div className={h.column.id === "_select" ? "flex justify-center" : "truncate"}>
                 {flexRender(h.column.columnDef.header, h.getContext())}
               </div>
               {h.column.getCanResize() && (
@@ -1032,11 +1186,12 @@ function DataTableBody({
       {row.getVisibleCells().map((cell) => (
         <td
           key={cell.id}
-          className="overflow-hidden truncate px-4 py-2 align-top"
-          style={{ width: cell.column.getSize() }}
+          className={`overflow-hidden truncate align-top ${cellPad(cell.column.id)}`}
+          style={columnBox(cell.column.id, cell.column.getSize())}
           onDoubleClick={(e) => {
             const column = columns.find((c) => c.name === cell.column.id);
-            if (!column || !isInlineEditableColumn(column)) return;
+            const isRel = column ? relationByColumnId.has(column.id) : false;
+            if (!column || !isInlineEditableColumn(column, isRel)) return;
             e.stopPropagation();
             onCellEdit(row.original.id, column.name);
           }}
@@ -1056,22 +1211,31 @@ function DataTableBody({
   if (!useVirtual) {
     return (
       <Card className="overflow-x-auto">
-        <table
-          className="text-sm"
-          style={{ tableLayout: "fixed", width: tableWidth }}
-        >
+        <table className="w-full text-sm" style={tableStyle}>
+          <colgroup>
+            {leafColumns.map((c) => (
+              <col key={c.id} style={columnBox(c.id, c.getSize())} />
+            ))}
+          </colgroup>
           {renderHeader}
           <tbody>
             {tableRows.length === 0 && (
-              <tr>
-                <td
-                  colSpan={columnCount}
-                  className="px-4 py-8 text-center text-muted-foreground"
-                >
-                  <p>{emptyLabel}</p>
-                  {emptyAction}
-                </td>
-              </tr>
+              <>
+                <tr className="h-0" aria-hidden>
+                  {leafColumns.map((c) => (
+                    <td key={c.id} style={columnBox(c.id, c.getSize())} />
+                  ))}
+                </tr>
+                <tr>
+                  <td
+                    colSpan={columnCount}
+                    className="px-4 py-8 text-center text-muted-foreground"
+                  >
+                    <p>{emptyLabel}</p>
+                    {emptyAction}
+                  </td>
+                </tr>
+              </>
             )}
             {tableRows.map((row) => renderCell(row))}
           </tbody>
@@ -1095,10 +1259,12 @@ function DataTableBody({
         className="overflow-auto"
         style={{ maxHeight: VIRTUAL_VIEWPORT_HEIGHT }}
       >
-        <table
-          className="text-sm"
-          style={{ tableLayout: "fixed", width: tableWidth }}
-        >
+        <table className="w-full text-sm" style={tableStyle}>
+          <colgroup>
+            {leafColumns.map((c) => (
+              <col key={c.id} style={columnBox(c.id, c.getSize())} />
+            ))}
+          </colgroup>
           {renderHeader}
           <tbody>
             {paddingTop > 0 && (
@@ -1127,12 +1293,16 @@ function InlineCellEditor({
   column,
   initialValue,
   saving,
+  projectId,
+  relation,
   onCancel,
   onSave,
 }: {
   column: Column;
   initialValue: unknown;
   saving: boolean;
+  projectId: string;
+  relation?: { projectId: string; targetTableId: string } | null;
   onCancel: () => void;
   onSave: (raw: string) => Promise<void>;
 }) {
@@ -1149,13 +1319,41 @@ function InlineCellEditor({
     }
   };
 
+  const onEditorKeyDown = (e: { key: string; preventDefault: () => void }) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void submit();
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onCancel();
+    }
+  };
+
   return (
     <div
       className="min-w-48 space-y-1"
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={onEditorKeyDown}
     >
-      {column.type === "bool" ? (
+      {relation ? (
+        <RelationSelect
+          projectId={relation.projectId}
+          targetTableId={relation.targetTableId}
+          value={value}
+          onChange={setValue}
+          autoFocus
+          className="h-8"
+        />
+      ) : column.type === "media" ? (
+        <StudioMediaCell
+          projectId={projectId}
+          value={value}
+          onChange={setValue}
+          disabled={saving}
+        />
+      ) : column.type === "bool" ? (
         <Select
           autoFocus
           value={value}
@@ -1172,16 +1370,6 @@ function InlineCellEditor({
           type={column.type === "int" || column.type === "bigint" || column.type === "decimal" ? "number" : "text"}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void submit();
-            }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              onCancel();
-            }
-          }}
           className="h-8"
         />
       )}
@@ -1198,10 +1386,86 @@ function InlineCellEditor({
   );
 }
 
+function rowLabel(row: Row): string {
+  const first = Object.values(row.data).find(
+    (v) => typeof v === "string" && v.trim().length > 0,
+  );
+  return typeof first === "string" ? first : row.id.slice(0, 8);
+}
+
+function RelationValue({
+  projectId,
+  targetTableId,
+  value,
+}: {
+  projectId: string;
+  targetTableId: string;
+  value: unknown;
+}) {
+  const id = typeof value === "string" ? value : value == null ? "" : String(value);
+  const api = useApi();
+  const q = useQuery({
+    queryKey: ["relation-options", projectId, targetTableId],
+    queryFn: () => api.rows.search(projectId, targetTableId, { limit: 200 }),
+    enabled: id.length > 0,
+  });
+  if (!id) return <span className="text-muted-foreground">null</span>;
+  const row = q.data?.data?.find((r) => r.id === id);
+  if (row) return <span>{rowLabel(row)}</span>;
+  return <span className="font-mono text-xs text-muted-foreground">{id.slice(0, 8)}…</span>;
+}
+
+function RelationSelect({
+  projectId,
+  targetTableId,
+  value,
+  onChange,
+  autoFocus,
+  className,
+}: {
+  projectId: string;
+  targetTableId: string;
+  value: string;
+  onChange: (v: string) => void;
+  autoFocus?: boolean;
+  className?: string;
+}) {
+  const api = useApi();
+  const t = useT();
+  const q = useQuery({
+    queryKey: ["relation-options", projectId, targetTableId],
+    queryFn: () => api.rows.search(projectId, targetTableId, { limit: 200 }),
+  });
+  const rows = q.data?.data ?? [];
+  const hasCurrent = value.length > 0 && rows.some((r) => r.id === value);
+  return (
+    <Select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      autoFocus={autoFocus}
+      className={className}
+    >
+      <option value="">{t("rows.relation.placeholder")}</option>
+      {!hasCurrent && value ? (
+        <option value={value}>{value.slice(0, 8)}…</option>
+      ) : null}
+      {rows.map((r) => (
+        <option key={r.id} value={r.id}>
+          {rowLabel(r)}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
 function RowFormDialog({
   open,
   onClose,
   columns,
+  projectId,
+  tableId,
+  relations,
+  mode,
   title,
   initial,
   onSubmit,
@@ -1209,14 +1473,29 @@ function RowFormDialog({
   open: boolean;
   onClose: () => void;
   columns: Column[];
+  projectId: string;
+  tableId: string;
+  relations: Relation[];
+  mode: "create" | "edit";
   title: string;
   initial?: Record<string, unknown>;
   onSubmit: (data: Record<string, unknown>) => Promise<void>;
 }) {
   const t = useT();
+  const relationByColumnId = useMemo(() => {
+    const map = new Map<string, Relation>();
+    for (const rel of relations) {
+      if (rel.sourceTableId === tableId) map.set(rel.sourceColumnId, rel);
+    }
+    return map;
+  }, [relations, tableId]);
+  const formColumns = useMemo(
+    () => visibleFormColumns(columns, mode, (c) => relationByColumnId.has(c.id)),
+    [columns, mode, relationByColumnId],
+  );
   const [values, setValues] = useState<Record<string, string>>(() => {
     const initVals: Record<string, string> = {};
-    for (const c of columns) {
+    for (const c of formColumns) {
       const v = initial?.[c.name];
       if (v === undefined || v === null) initVals[c.name] = "";
       else if (typeof v === "object") initVals[c.name] = JSON.stringify(v);
@@ -1236,7 +1515,8 @@ function RowFormDialog({
           setSubmitting(true);
           try {
             const data: Record<string, unknown> = {};
-            for (const c of columns) {
+            for (const c of formColumns) {
+              if (isReadOnlyOnEdit(c, relationByColumnId.has(c.id)) && mode === "edit") continue;
               const raw = values[c.name];
               if (raw === undefined || raw === "") {
                 if (c.nullable) data[c.name] = null;
@@ -1244,7 +1524,7 @@ function RowFormDialog({
               }
               if (c.type === "int" || c.type === "bigint" || c.type === "decimal") {
                 const n = Number(raw);
-                if (Number.isNaN(n)) throw new Error(`${c.name} sayisal olmali`);
+                if (Number.isNaN(n)) throw new Error(tStatic("rows.coerce.numeric", { name: c.name }));
                 data[c.name] = n;
               } else if (c.type === "bool") {
                 data[c.name] = raw === "true" || raw === "1";
@@ -1256,7 +1536,7 @@ function RowFormDialog({
             }
             await onSubmit(data);
           } catch (err) {
-            setError(err instanceof Error ? err.message : "Hata");
+            setError(err instanceof Error ? err.message : t("errorCode.fallback"));
           } finally {
             setSubmitting(false);
           }
@@ -1264,37 +1544,68 @@ function RowFormDialog({
         className="space-y-3"
       >
         <div className="max-h-[60vh] space-y-3 overflow-auto pr-1">
-          {columns.map((c) => (
+          {formColumns.map((c) => {
+            const rel = relationByColumnId.get(c.id);
+            const readOnly = mode === "edit" && isReadOnlyOnEdit(c, Boolean(rel));
+            return (
             <div key={c.id} className="space-y-1">
               <Label>
                 {c.name}
                 <span className="ml-1 text-xs text-muted-foreground">
                   ({c.type}
                   {c.nullable ? "" : `, ${t("rows.form.required")}`})
+                  {readOnly ? ` · ${t("rows.form.readOnly")}` : ""}
                 </span>
               </Label>
-              {c.type === "bool" ? (
+              {rel ? (
+                <RelationSelect
+                  projectId={projectId}
+                  targetTableId={rel.targetTableId}
+                  value={values[c.name] ?? ""}
+                  onChange={(v) => setValues({ ...values, [c.name]: v })}
+                />
+              ) : c.type === "media" ? (
+                <StudioMediaCell
+                  projectId={projectId}
+                  value={values[c.name] ?? ""}
+                  onChange={(v) => setValues({ ...values, [c.name]: v })}
+                  disabled={readOnly}
+                  pickLabel={t("rows.media.pick")}
+                  urlLabel={t("rows.media.url")}
+                  clearLabel={t("rows.media.clear")}
+                />
+              ) : c.type === "bool" ? (
                 <Select
                   value={values[c.name] ?? ""}
                   onChange={(e) => setValues({ ...values, [c.name]: e.target.value })}
+                  disabled={readOnly}
                 >
                   <option value="">(null)</option>
                   <option value="true">true</option>
                   <option value="false">false</option>
                 </Select>
-              ) : c.type === "text" || c.type === "json" ? (
+              ) : c.type === "text" ? (
+                <RichTextEditor
+                  value={values[c.name] ?? ""}
+                  onChange={(v) => setValues({ ...values, [c.name]: v })}
+                  disabled={readOnly}
+                />
+              ) : c.type === "json" ? (
                 <Textarea
                   value={values[c.name] ?? ""}
                   onChange={(e) => setValues({ ...values, [c.name]: e.target.value })}
+                  readOnly={readOnly}
                 />
               ) : (
                 <Input
                   value={values[c.name] ?? ""}
                   onChange={(e) => setValues({ ...values, [c.name]: e.target.value })}
+                  readOnly={readOnly}
                 />
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
         {error && (
           <div className="text-sm text-destructive">{error}</div>
@@ -1397,6 +1708,7 @@ function CsvImportDialog({
       (column) =>
         !column.nullable &&
         !column.defaultValue &&
+        !isAutoFilledOnCreate(column, false) &&
         !parsed.headers.includes(column.name),
     )
     .map((column) => column.name);

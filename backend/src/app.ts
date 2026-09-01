@@ -8,6 +8,7 @@ import { httpLogger, logger } from "./shared/logger";
 import { metricsMiddleware } from "./modules/metrics/metrics.middleware";
 import { getMetrics } from "./modules/metrics/metrics.service";
 import { projectRouter } from "./modules/project/project.routes";
+import { filesRouter } from "./modules/files/files.routes";
 import { schemaRouter } from "./modules/schema/schema.routes";
 import { dataRouter } from "./modules/data/data.routes";
 import { exportRouter } from "./modules/export/export.routes";
@@ -163,6 +164,8 @@ export const createApp = async () => {
         "POST /api/projects/:projectId/tables/:tableId/columns",
         "GET /api/projects/:projectId/tables/:tableId/indexes",
         "POST /api/projects/:projectId/tables/:tableId/indexes",
+        "POST /api/projects/:projectId/files",
+        "GET /api/projects/:projectId/files/:fileId",
         "GET /api/projects/:projectId/tables/:tableId/rows",
         "POST /api/projects/:projectId/tables/:tableId/rows",
         "POST /api/projects/:projectId/tables/:tableId/rows/bulk",
@@ -186,6 +189,8 @@ export const createApp = async () => {
         "GET /api/projects/:projectId/rest-api/permissions",
         "PUT /api/projects/:projectId/rest-api/roles/:roleId/permissions",
         "GET /api/projects/:projectId/rest-api/audit",
+        "GET /api/projects/:projectId/rest-api/openapi.json",
+        "GET /api/projects/:projectId/rest-api/postman.json",
         "GET /api/projects/:projectId/backup?download=true",
         "POST /api/projects/restore",
         "GET /api/templates",
@@ -251,6 +256,7 @@ export const createApp = async () => {
   v1Router.use("/projects/:projectId/rest-api", requireProjectAccess, apiRuntimeRouter);
   v1Router.use("/projects/:projectId/admin-panel", requireProjectAccess, adminRuntimeRouter);
   v1Router.use("/projects/:projectId/tables/from-user-template", requireProjectAccess, projectFromUserTemplateRouter);
+  v1Router.use("/projects/:projectId/files", requireProjectAccess, filesRouter);
   v1Router.use("/projects/:projectId/tables/:tableId/rows", requireProjectAccess, dataRouter);
   v1Router.use("/projects/:projectId/tables", requireProjectAccess, schemaRouter);
   v1Router.use("/projects/:projectId/export", requireProjectAccess, exportRouter);

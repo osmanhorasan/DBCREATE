@@ -1,4 +1,5 @@
 import type { ColumnSchema, TableSchema } from "./types";
+import { isValidMediaValue } from "./media";
 
 export type ValidationResult =
   | { ok: true; data: Record<string, unknown> }
@@ -12,6 +13,7 @@ const typeMatches = (type: string, value: unknown): boolean => {
     case "uuid":
     case "date":
     case "datetime":
+    case "media":
       return typeof value === "string";
     case "int":
     case "bigint":
@@ -105,6 +107,18 @@ export const validateRowForCreate = (
     if (!typeMatches(column.type, value)) {
       return { ok: false, error: `Tip uyumsuz: ${column.name} (${column.type})` };
     }
+    if (column.type === "media" && typeof value === "string") {
+      if (value.trim() === "") {
+        if (!column.nullable) {
+          return { ok: false, error: `Zorunlu alan eksik: ${column.name}` };
+        }
+        coerced[column.name] = null;
+        continue;
+      }
+      if (!isValidMediaValue(value)) {
+        return { ok: false, error: `Medya degeri gecersiz: ${column.name}` };
+      }
+    }
   }
   return { ok: true, data: coerced };
 };
@@ -127,6 +141,18 @@ export const validateRowForUpdate = (
     }
     if (!typeMatches(column.type, value)) {
       return { ok: false, error: `Tip uyumsuz: ${column.name} (${column.type})` };
+    }
+    if (column.type === "media" && typeof value === "string") {
+      if (value.trim() === "") {
+        if (!column.nullable) {
+          return { ok: false, error: `Alan null olamaz: ${column.name}` };
+        }
+        coerced[key] = null;
+        continue;
+      }
+      if (!isValidMediaValue(value)) {
+        return { ok: false, error: `Medya degeri gecersiz: ${column.name}` };
+      }
     }
   }
   return { ok: true, data: coerced };

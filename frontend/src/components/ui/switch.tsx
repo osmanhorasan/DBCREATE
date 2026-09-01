@@ -17,7 +17,7 @@ export function Switch({ checked, onCheckedChange, disabled, className }: Props)
       onClick={() => onCheckedChange(!checked)}
       className={cn(
         "relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50",
-        checked ? "bg-primary" : "bg-muted",
+        checked ? "bg-primary" : "bg-muted-foreground/40",
         className,
       )}
     >

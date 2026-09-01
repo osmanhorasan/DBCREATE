@@ -5,6 +5,7 @@ import { useApi } from "@/lib/api";
 import { useAuth } from "@/store/auth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -96,6 +97,7 @@ export function ProjectsPage() {
   const [restorePayload, setRestorePayload] = useState<unknown>(null);
   const [restoreNewName, setRestoreNewName] = useState("");
   const [restoreFileError, setRestoreFileError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Project | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const guideDismissKey = `dbcreate.gettingStarted.dismissed.${user?.id ?? "anon"}`;
   const [guideDismissed, setGuideDismissed] = useState(() => {
@@ -160,10 +162,11 @@ export function ProjectsPage() {
 
   const createMut = useMutation({
     mutationFn: (n: string) => api.projects.create({ name: n }),
-    onSuccess: () => {
+    onSuccess: (project) => {
       setCreateOpen(false);
       setName("");
       qc.invalidateQueries({ queryKey: ["projects"] });
+      navigate(`/projects/${project.id}`);
     },
   });
 
@@ -386,11 +389,7 @@ export function ProjectsPage() {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => {
-                  if (confirm(t("projects.card.deleteConfirm", { name: p.name }))) {
-                    deleteMut.mutate(p.id);
-                  }
-                }}
+                onClick={() => setPendingDelete(p)}
                 title={t("projects.card.deleteTitle")}
               >
                 <Trash2 className="h-4 w-4 text-muted-foreground" />
@@ -568,6 +567,23 @@ export function ProjectsPage() {
           </div>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title={t("projects.card.deleteTitle")}
+        description={
+          pendingDelete
+            ? t("projects.card.deleteConfirm", { name: pendingDelete.name })
+            : undefined
+        }
+        onConfirm={() => {
+          if (pendingDelete) deleteMut.mutate(pendingDelete.id);
+          setPendingDelete(null);
+        }}
+      />
 
       <OnboardingWizard open={onboardingOpen} onClose={closeOnboarding} />
     </div>

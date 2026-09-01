@@ -193,3 +193,50 @@ export const deleteRow = async (
     throw new RuntimeError(message, res.status);
   }
 };
+
+export type FileRecord = {
+  id: string;
+  projectId: string;
+  originalName: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+  url: string;
+};
+
+const authHeaders = (slug: string): Record<string, string> => {
+  const headers: Record<string, string> = {};
+  const auth = getAuthState(slug);
+  if (auth) headers.authorization = `Bearer ${auth.token}`;
+  return headers;
+};
+
+export const uploadFile = async (slug: string, file: File): Promise<FileRecord> => {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(
+    `${RUNTIME_BASE_URL}/p/${encodeURIComponent(slug)}/files`,
+    { method: "POST", headers: authHeaders(slug), body: form },
+  );
+  return handle<FileRecord>(res);
+};
+
+export const fetchFileBlob = async (slug: string, fileId: string): Promise<Blob> => {
+  const res = await fetch(
+    `${RUNTIME_BASE_URL}/p/${encodeURIComponent(slug)}/files/${encodeURIComponent(fileId)}`,
+    { headers: authHeaders(slug) },
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = res.statusText;
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed.error) message = parsed.error;
+    } catch {
+      if (text) message = text;
+    }
+    notifyAuthFailure(res.status, message);
+    throw new RuntimeError(message, res.status);
+  }
+  return res.blob();
+};

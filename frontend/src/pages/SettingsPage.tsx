@@ -94,6 +94,7 @@ export function SettingsPage() {
           <div className="space-y-2">
             <Label>{t("settings.api.apiKey")}</Label>
             <Input value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+            <p className="text-xs text-muted-foreground">{t("settings.api.mustMatchEnv")}</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <Button
@@ -192,7 +193,14 @@ export function SettingsPage() {
                       : "hover:bg-accent hover:text-accent-foreground",
                   )}
                 >
-                  <span>{LOCALE_LABEL[code]}</span>
+                  <span>
+                    {LOCALE_LABEL[code]}
+                    {(code === "de" || code === "es") && (
+                      <span className="ml-1 text-[10px] uppercase text-muted-foreground">
+                        {t("settings.language.partial")}
+                      </span>
+                    )}
+                  </span>
                   <span className="font-mono text-xs uppercase text-muted-foreground">
                     {code}
                   </span>

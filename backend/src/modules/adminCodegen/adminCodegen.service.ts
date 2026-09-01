@@ -74,6 +74,14 @@ export const generateAdminProject = async (
     content: renderFieldInput(),
   });
   files.push({
+    path: "src/components/RichTextEditor.tsx",
+    content: renderRichTextEditor(),
+  });
+  files.push({
+    path: "src/components/MediaField.tsx",
+    content: renderMediaField(),
+  });
+  files.push({
     path: "src/pages/LoginPage.tsx",
     content: renderLoginPage(),
   });
@@ -229,7 +237,7 @@ const renderIndexHtml = (title: string): string =>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>${escapeHtml(title)}</title>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased">
+  <body class="bg-background text-foreground antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
@@ -322,10 +330,46 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 const renderIndexCss = (): string =>
   `@import "tailwindcss";
 
-:root {
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
-  color-scheme: light;
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-background: oklch(0.985 0 0);
+  --color-foreground: oklch(0.15 0 0);
+  --color-card: oklch(1 0 0);
+  --color-card-foreground: oklch(0.15 0 0);
+  --color-muted: oklch(0.96 0 0);
+  --color-muted-foreground: oklch(0.45 0 0);
+  --color-border: oklch(0.9 0 0);
+  --color-input: oklch(0.9 0 0);
+  --color-primary: oklch(0.21 0.04 250);
+  --color-primary-foreground: oklch(0.99 0 0);
+  --color-accent: oklch(0.94 0.01 250);
+  --color-accent-foreground: oklch(0.15 0 0);
+  --color-destructive: oklch(0.577 0.245 27);
+  --color-destructive-foreground: oklch(0.99 0 0);
+  --color-ring: oklch(0.6 0.04 250);
+  --radius: 0.5rem;
 }
+
+:root.dark {
+  --color-background: oklch(0.13 0.01 250);
+  --color-foreground: oklch(0.97 0 0);
+  --color-card: oklch(0.17 0.01 250);
+  --color-card-foreground: oklch(0.97 0 0);
+  --color-muted: oklch(0.22 0.01 250);
+  --color-muted-foreground: oklch(0.7 0 0);
+  --color-border: oklch(0.27 0.01 250);
+  --color-input: oklch(0.27 0.01 250);
+  --color-primary: oklch(0.85 0.02 250);
+  --color-primary-foreground: oklch(0.13 0.01 250);
+  --color-accent: oklch(0.22 0.01 250);
+  --color-accent-foreground: oklch(0.97 0 0);
+  --color-ring: oklch(0.55 0.04 250);
+}
+
+body { background-color: var(--color-background); color: var(--color-foreground); }
+* { border-color: var(--color-border); }
+html, body, #root { height: 100%; margin: 0; font-family: ui-sans-serif, system-ui, sans-serif; }
 `;
 
 const renderApp = (): string =>
@@ -440,7 +484,7 @@ const renderTypes = (): string =>
 
 export type AdminFieldOverrideInputType =
   | "text" | "textarea" | "number" | "boolean" | "date" | "datetime"
-  | "select" | "relation" | "json" | "password" | "email" | "url";
+  | "select" | "relation" | "json" | "password" | "email" | "url" | "media";
 
 export type AdminFieldOverride = {
   id: string;
@@ -512,6 +556,7 @@ export type ResourceField = {
   visibleInForm: boolean;
   readonly: boolean;
   required: boolean;
+  autoFilledOnCreate: boolean;
   optionsJson: string | null;
   sortOrder: number;
   isPrimary: boolean;
@@ -664,6 +709,45 @@ export const deleteRow = async (slug: string, tableName: string, rowId: string) 
     throw new RuntimeError(text || res.statusText, res.status);
   }
 };
+
+export type FileRecord = {
+  id: string;
+  projectId: string;
+  originalName: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+  url: string;
+};
+
+const authOnly = (slug: string) => {
+  const headers: Record<string, string> = {};
+  const auth = getAuthState(slug);
+  if (auth) headers.authorization = \`Bearer \${auth.token}\`;
+  return headers;
+};
+
+export const uploadFile = async (slug: string, file: File): Promise<FileRecord> => {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(
+    \`\${RUNTIME_BASE_URL}/p/\${encodeURIComponent(slug)}/files\`,
+    { method: "POST", headers: authOnly(slug), body: form },
+  );
+  return handle<FileRecord>(res);
+};
+
+export const fetchFileBlob = async (slug: string, fileId: string): Promise<Blob> => {
+  const res = await fetch(
+    \`\${RUNTIME_BASE_URL}/p/\${encodeURIComponent(slug)}/files/\${encodeURIComponent(fileId)}\`,
+    { headers: authOnly(slug) },
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new RuntimeError(text || res.statusText, res.status);
+  }
+  return res.blob();
+};
 `;
 
 const renderMappers = (): string =>
@@ -696,6 +780,8 @@ export const inferInputType = (
   if (t === "date") return "date";
   if (t === "datetime" || t === "timestamp") return "datetime";
   if (t === "json") return "json";
+  if (t === "media") return "media";
+  if (t === "text") return "textarea";
   const name = column.name.toLowerCase();
   if (name === "email" || name.endsWith("_email")) return "email";
   if (name === "password" || name.endsWith("_password")) return "password";
@@ -722,13 +808,16 @@ export const buildResourceFields = (
       const rel = relationByFromColumn.get(column.id) ?? null;
       const inferred = inferInputType(column, Boolean(rel));
       const inputType = o?.inputType ?? inferred;
+      const stampNames = new Set(["created_at", "updated_at", "createdAt", "updatedAt"]);
+      const isStamp = stampNames.has(column.name) && ["datetime", "date", "timestamp"].includes(column.type);
+      const autoFilledOnCreate = Boolean(rel) ? false : column.isPrimary || column.name === "id" || isStamp;
       const visibleInList =
         o?.visibleInList ?? !["password", "textarea", "json"].includes(inputType);
-      const visibleInForm = o?.visibleInForm ?? !column.isPrimary;
-      const readonly = o?.readonly ?? column.isPrimary;
+      const visibleInForm = o?.visibleInForm ?? (!column.isPrimary && column.name !== "updated_at" && column.name !== "updatedAt");
+      const readonly = o?.readonly ?? (column.isPrimary || column.name === "id" || column.name === "created_at" || column.name === "createdAt");
       const required =
         o?.required ??
-        (!column.nullable && !column.isPrimary && column.defaultValue === null);
+        (!column.nullable && !autoFilledOnCreate && column.defaultValue === null);
       const field: ResourceField = {
         columnId: column.id,
         columnName: column.name,
@@ -739,6 +828,7 @@ export const buildResourceFields = (
         visibleInForm,
         readonly,
         required,
+        autoFilledOnCreate,
         optionsJson: o?.optionsJson ?? null,
         sortOrder: o?.sortOrder ?? column.sortOrder,
         isPrimary: column.isPrimary,
@@ -775,31 +865,31 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      <aside className="w-64 border-r border-slate-200 bg-white flex flex-col">
-        <div className="px-4 py-4 border-b border-slate-200">
+    <div className="flex h-full bg-background text-foreground">
+      <aside className="flex w-60 flex-col border-r bg-card p-4">
+        <div className="mb-6 px-2">
           <Link to={\`/a/\${slug}\`} className="block">
             <div className="text-base font-semibold leading-tight">
               {manifest?.project.title ?? "Admin"}
             </div>
-            <div className="text-xs text-slate-500">/a/{slug}</div>
+            <div className="text-[11px] text-muted-foreground">Admin paneli</div>
           </Link>
         </div>
-        <nav className="flex-1 overflow-y-auto py-2">
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
           <NavLink
             to={\`/a/\${slug}\`}
             end
             className={({ isActive }) =>
-              \`block px-4 py-2 text-sm \${
+              \`flex items-center gap-2 rounded-md px-3 py-2 text-sm \${
                 isActive
-                  ? "bg-slate-100 font-semibold text-slate-900"
-                  : "text-slate-700 hover:bg-slate-50"
+                  ? "bg-accent font-medium text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
               }\`
             }
           >
             Anasayfa
           </NavLink>
-          <div className="px-4 pt-4 pb-1 text-xs font-medium uppercase text-slate-400">
+          <div className="px-3 pt-4 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Kaynaklar
           </div>
           {manifest?.resources
@@ -809,10 +899,10 @@ export const Shell = ({ children }: { children: ReactNode }) => {
                 key={r.id}
                 to={\`/a/\${slug}/resources/\${r.tableName}\`}
                 className={({ isActive }) =>
-                  \`block px-4 py-2 text-sm \${
+                  \`flex items-center gap-2 rounded-md px-3 py-2 text-sm \${
                     isActive
-                      ? "bg-slate-100 font-semibold text-slate-900"
-                      : "text-slate-700 hover:bg-slate-50"
+                      ? "bg-accent font-medium text-accent-foreground"
+                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                   }\`
                 }
               >
@@ -820,12 +910,12 @@ export const Shell = ({ children }: { children: ReactNode }) => {
               </NavLink>
             ))}
         </nav>
-        <div className="border-t border-slate-200 p-4 text-sm">
-          <div className="truncate text-slate-700">{auth?.email ?? "—"}</div>
+        <div className="mt-4 border-t pt-4 text-sm">
+          <div className="truncate px-3 text-xs text-muted-foreground">{auth?.email ?? "—"}</div>
           <button
             type="button"
             onClick={onLogout}
-            className="mt-2 text-xs text-slate-500 hover:text-slate-900"
+            className="mt-2 px-3 text-xs text-muted-foreground hover:text-foreground"
           >
             Cikis yap
           </button>
@@ -854,8 +944,266 @@ export const RequireAuth = ({ children }: { children: ReactNode }) => {
 };
 `;
 
+const renderMediaField = (): string =>
+  `import { useEffect, useRef, useState, type DragEvent } from "react";
+
+type MediaRef = { kind: "local"; fileId: string } | { kind: "url"; url: string };
+
+const MEDIA_PREFIX = "media://";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IMAGE_EXT = /\\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)(\\?.*)?$/i;
+
+const parseMediaRef = (value: string): MediaRef | null => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith(MEDIA_PREFIX)) {
+    const fileId = trimmed.slice(MEDIA_PREFIX.length);
+    return UUID_RE.test(fileId) ? { kind: "local", fileId } : null;
+  }
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") return { kind: "url", url: trimmed };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+type Props = {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  compact?: boolean;
+  onUpload: (file: File) => Promise<{ url: string }>;
+  onFetchBlob: (fileId: string) => Promise<Blob>;
+};
+
+export const MediaField = ({ value, onChange, disabled, compact, onUpload, onFetchBlob }: Props) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [urlDraft, setUrlDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const parsed = parseMediaRef(value);
+
+  useEffect(() => {
+    if (!blob) {
+      setObjectUrl(null);
+      return;
+    }
+    const next = URL.createObjectURL(blob);
+    setObjectUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [blob]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setBlob(null);
+    if (!parsed || parsed.kind !== "local") return;
+    void onFetchBlob(parsed.fileId)
+      .then((next) => { if (!cancelled) setBlob(next); })
+      .catch(() => { if (!cancelled) setBlob(null); });
+    return () => { cancelled = true; };
+  }, [parsed?.kind, parsed && parsed.kind === "local" ? parsed.fileId : "", onFetchBlob]);
+
+  const isImage =
+    (parsed?.kind === "url" && IMAGE_EXT.test(parsed.url)) ||
+    (blob !== null && blob.type.startsWith("image/"));
+  const previewSrc = parsed?.kind === "url" ? parsed.url : objectUrl;
+  const label = parsed?.kind === "url" ? parsed.url.replace(/^https?:\\/\\//, "").slice(0, 40) : parsed ? "Dosya" : "";
+
+  const handleFile = async (file: File) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await onUpload(file);
+      onChange(result.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Yukleme basarisiz.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    if (disabled || busy) return;
+    const file = e.dataTransfer.files[0];
+    if (file) void handleFile(file);
+  };
+
+  if (compact) {
+    if (!parsed) return <span className="text-slate-400">—</span>;
+    if (isImage && previewSrc) {
+      return <img src={previewSrc} alt="" className="h-8 w-8 rounded object-cover border border-slate-200" />;
+    }
+    return <span className="text-xs text-slate-500">{label || "Dosya"}</span>;
+  }
+
+  return (
+    <div className="space-y-2">
+      <div
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={onDrop}
+        className={"flex items-center gap-3 rounded-md border border-dashed border-slate-300 bg-white px-3 py-2" + (disabled ? " opacity-60" : "")}
+      >
+        {isImage && previewSrc ? (
+          <img src={previewSrc} alt="" className="h-12 w-12 rounded object-cover border border-slate-200" />
+        ) : (
+          <div className="flex h-12 w-12 items-center justify-center rounded border border-slate-200 bg-slate-50 text-xs text-slate-500">
+            {parsed ? "dosya" : "+"}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm">{parsed ? label || "Dosya" : "Dosya secin veya surukleyin"}</p>
+          <div className="mt-1 flex gap-2">
+            <button type="button" disabled={disabled || busy} onClick={() => inputRef.current?.click()} className="text-xs font-medium text-slate-800 underline disabled:opacity-50">
+              {busy ? "Yukleniyor..." : "Dosya sec"}
+            </button>
+            {parsed && (
+              <button type="button" disabled={disabled || busy} onClick={() => onChange("")} className="text-xs text-slate-500 underline disabled:opacity-50">
+                Temizle
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*,video/mp4,video/webm,application/pdf"
+        className="hidden"
+        disabled={disabled || busy}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void handleFile(file);
+        }}
+      />
+      <input
+        type="url"
+        placeholder="veya URL yapistir"
+        value={urlDraft}
+        disabled={disabled || busy}
+        onChange={(e) => setUrlDraft(e.target.value)}
+        onBlur={() => { const next = urlDraft.trim(); if (next) onChange(next); }}
+        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+      />
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </div>
+  );
+};
+`;
+
+const renderRichTextEditor = (): string =>
+  `import { useEffect, useRef } from "react";
+
+type Props = {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+};
+
+const escapeHtml = (value: string): string =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const toEditorHtml = (value: string): string => {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/<[a-z][\\s\\S]*>/i.test(trimmed)) return value;
+  return \`<p>\${escapeHtml(value).replace(/\\n/g, "<br>")}</p>\`;
+};
+
+const stripHtml = (value: string): string =>
+  value.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\\s+/g, " ").trim();
+
+const normalizeHtml = (html: string): string => (stripHtml(html) ? html : "");
+
+export const RichTextEditor = ({ value, onChange, disabled, placeholder = "Metin yazin..." }: Props) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const next = toEditorHtml(value);
+    if (document.activeElement === el) return;
+    if (el.innerHTML !== next) el.innerHTML = next;
+  }, [value]);
+
+  const apply = (command: string, arg?: string) => {
+    if (disabled) return;
+    ref.current?.focus();
+    document.execCommand(command, false, arg);
+    onChange(normalizeHtml(ref.current?.innerHTML ?? ""));
+  };
+
+  return (
+    <div className={"overflow-hidden rounded-md border border-slate-300 bg-white" + (disabled ? " opacity-60" : "")}>
+      <div className="flex flex-wrap gap-1 border-b border-slate-200 bg-slate-50 px-1 py-1">
+        {[
+          { cmd: "bold", label: "B" },
+          { cmd: "italic", label: "I" },
+          { cmd: "underline", label: "U" },
+          { cmd: "insertUnorderedList", label: "•" },
+          { cmd: "insertOrderedList", label: "1." },
+        ].map((btn) => (
+          <button
+            key={btn.cmd}
+            type="button"
+            disabled={disabled}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => apply(btn.cmd)}
+            className="h-7 min-w-7 rounded px-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
+          >
+            {btn.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => apply("formatBlock", "h2")}
+          className="h-7 rounded px-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
+        >
+          H
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const url = window.prompt("Baglanti URL", "https://");
+            if (url) apply("createLink", url);
+          }}
+          className="h-7 rounded px-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
+        >
+          Link
+        </button>
+      </div>
+      <div
+        ref={ref}
+        contentEditable={!disabled}
+        suppressContentEditableWarning
+        data-placeholder={placeholder}
+        onInput={() => onChange(normalizeHtml(ref.current?.innerHTML ?? ""))}
+        className="min-h-[160px] px-3 py-2 text-sm leading-relaxed outline-none empty:before:text-slate-400 empty:before:content-[attr(data-placeholder)]"
+      />
+    </div>
+  );
+};
+`;
+
 const renderFieldInput = (): string =>
-  `import type { ResourceField } from "../lib/types";
+  `import { useCallback } from "react";
+import { useParams } from "react-router-dom";
+import type { ResourceField } from "../lib/types";
+import { fetchFileBlob, uploadFile } from "../lib/runtimeClient";
+import { MediaField } from "./MediaField";
+import { RichTextEditor } from "./RichTextEditor";
 
 type Props = {
   field: ResourceField;
@@ -868,7 +1216,33 @@ const baseClass =
   "w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10";
 
 export const FieldInput = ({ field, value, onChange, options }: Props) => {
-  if (field.readonly && field.isPrimary) {
+  const { slug = "" } = useParams<{ slug: string }>();
+  const onUpload = useCallback((file: File) => uploadFile(slug, file), [slug]);
+  const onFetchBlob = useCallback((fileId: string) => fetchFileBlob(slug, fileId), [slug]);
+
+  if (field.inputType === "media") {
+    return (
+      <MediaField
+        value={value == null ? "" : String(value)}
+        onChange={(next) => onChange(next || null)}
+        disabled={field.readonly}
+        onUpload={onUpload}
+        onFetchBlob={onFetchBlob}
+      />
+    );
+  }
+
+  if (field.inputType === "textarea") {
+    return (
+      <RichTextEditor
+        value={value == null ? "" : String(value)}
+        onChange={(next) => onChange(next || null)}
+        disabled={field.readonly}
+      />
+    );
+  }
+
+  if (field.readonly) {
     return (
       <input
         type="text"
@@ -889,17 +1263,6 @@ export const FieldInput = ({ field, value, onChange, options }: Props) => {
         />
         <span>{field.label}</span>
       </label>
-    );
-  }
-
-  if (field.inputType === "textarea") {
-    return (
-      <textarea
-        value={value == null ? "" : String(value)}
-        onChange={(e) => onChange(e.target.value)}
-        rows={5}
-        className={baseClass}
-      />
     );
   }
 
@@ -1160,13 +1523,14 @@ export const DashboardPage = () => (
 
 const renderResourceListPage = (): string =>
   `import { Link, useParams } from "react-router-dom";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchManifest } from "../lib/studioClient";
-import { deleteRow, listRows } from "../lib/runtimeClient";
+import { deleteRow, fetchFileBlob, listRows } from "../lib/runtimeClient";
 import { buildResourceFields } from "../lib/mappers";
 import { Shell } from "../components/Shell";
 import { RequireAuth } from "../components/RequireAuth";
+import { MediaField } from "../components/MediaField";
 
 const PAGE_SIZE = 20;
 
@@ -1201,6 +1565,8 @@ const Inner = () => {
     [resource, manifestQ.data?.relations],
   );
   const listFields = fields.filter((f) => f.visibleInList);
+  const onFetchBlob = useCallback((fileId: string) => fetchFileBlob(slug, fileId), [slug]);
+  const noopUpload = useCallback(async () => ({ url: "" }), []);
 
   if (manifestQ.isLoading || rowsQ.isLoading)
     return <div className="text-sm text-slate-500">Yukleniyor…</div>;
@@ -1256,7 +1622,18 @@ const Inner = () => {
                 <tr key={rowId} className="hover:bg-slate-50">
                   {listFields.map((f) => (
                     <td key={f.columnId} className="px-3 py-2">
-                      <span className="block max-w-[260px] truncate">{format(r[f.columnName])}</span>
+                      {f.inputType === "media" ? (
+                        <MediaField
+                          compact
+                          value={r[f.columnName] == null ? "" : String(r[f.columnName])}
+                          onChange={() => undefined}
+                          disabled
+                          onUpload={noopUpload}
+                          onFetchBlob={onFetchBlob}
+                        />
+                      ) : (
+                        <span className="block max-w-[260px] truncate">{format(r[f.columnName])}</span>
+                      )}
                     </td>
                   ))}
                   <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
@@ -1362,7 +1739,14 @@ const Inner = () => {
       resource ? buildResourceFields(resource, manifestQ.data?.relations ?? []) : [],
     [resource, manifestQ.data?.relations],
   );
-  const formFields = fields.filter((f) => f.visibleInForm);
+  const formFields = fields.filter((f) => {
+    if (!f.visibleInForm || f.autoFilledOnCreate || f.isPrimary) return false;
+    const name = f.columnName;
+    if (name === "id" || name === "created_at" || name === "updated_at" || name === "createdAt" || name === "updatedAt") {
+      return false;
+    }
+    return true;
+  });
 
   const relationOpts = useQueries({
     queries: formFields
@@ -1523,7 +1907,7 @@ const Inner = () => {
       resource ? buildResourceFields(resource, manifestQ.data?.relations ?? []) : [],
     [resource, manifestQ.data?.relations],
   );
-  const formFields = fields.filter((f) => f.visibleInForm || f.isPrimary);
+  const formFields = fields.filter((f) => (f.visibleInForm || f.isPrimary) && f.columnName !== "updated_at" && f.columnName !== "updatedAt");
 
   const relationOpts = useQueries({
     queries: formFields
@@ -1581,7 +1965,7 @@ const Inner = () => {
     try {
       const data: Record<string, unknown> = {};
       for (const f of formFields) {
-        if (f.isPrimary) continue;
+        if (f.isPrimary || f.readonly) continue;
         const v = values[f.columnName];
         if (v === undefined) continue;
         data[f.columnName] = v;

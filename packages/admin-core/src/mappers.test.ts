@@ -62,6 +62,12 @@ describe("inferInputType", () => {
   it("uses textarea for description-like fields", () => {
     expect(inferInputType(col({ id: "c1", name: "body", type: "string" }), false)).toBe("textarea");
   });
+  it("maps text columns to textarea", () => {
+    expect(inferInputType(col({ id: "c1", name: "notes", type: "text" }), false)).toBe("textarea");
+  });
+  it("maps media columns to the media widget", () => {
+    expect(inferInputType(col({ id: "c1", name: "avatar", type: "media" }), false)).toBe("media");
+  });
   it("returns relation when hasRelation is true regardless of type", () => {
     expect(inferInputType(col({ id: "c1", name: "user_id", type: "string" }), true)).toBe("relation");
   });
@@ -95,6 +101,31 @@ describe("buildResourceFields", () => {
     expect(byCol.c4.inputType).toBe("relation");
     expect(byCol.c4.relation).toEqual({ toTableId: "tbl-roles", toColumnId: "id" });
     expect(byCol.c2.required).toBe(true);
+  });
+
+  it("hides id/created_at from create and does not mark them required", () => {
+    const stampCols: ColumnDescriptor[] = [
+      col({ id: "id", name: "id", type: "uuid", isPrimary: true, nullable: false, sortOrder: 0 }),
+      col({ id: "email", name: "email", type: "string", nullable: false, sortOrder: 1 }),
+      col({
+        id: "created",
+        name: "created_at",
+        type: "datetime",
+        nullable: false,
+        sortOrder: 2,
+      }),
+    ];
+    const fields = buildResourceFields(resource, stampCols, [], []);
+    const byName = Object.fromEntries(fields.map((f) => [f.columnName, f]));
+    expect(byName.id.autoFilledOnCreate).toBe(true);
+    expect(byName.id.visibleInForm).toBe(false);
+    expect(byName.id.required).toBe(false);
+    expect(byName.created_at.autoFilledOnCreate).toBe(true);
+    expect(byName.created_at.required).toBe(false);
+    expect(byName.created_at.readonly).toBe(true);
+    expect(byName.created_at.visibleInForm).toBe(true);
+    expect(byName.email.autoFilledOnCreate).toBe(false);
+    expect(byName.email.required).toBe(true);
   });
 
   it("applies overrides on top of inference", () => {

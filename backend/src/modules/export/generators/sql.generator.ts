@@ -13,7 +13,8 @@ export type CanonicalType =
   | "date"
   | "datetime"
   | "json"
-  | "uuid";
+  | "uuid"
+  | "media";
 
 export const TYPE_MAPS: Record<Dialect, Record<CanonicalType, string>> = {
   mysql: MYSQL_TYPES,

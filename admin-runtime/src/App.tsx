@@ -39,22 +39,22 @@ export const App = () => {
 };
 
 const SlugChooser = () => (
-  <div className="flex min-h-screen items-center justify-center p-6">
-    <div className="max-w-md text-center space-y-3">
-      <h1 className="text-2xl font-semibold">DBCreate Admin</h1>
-      <p className="text-slate-600">
-        Bir admin paneline ulasmak icin URL'in sonuna panel slug'inizi
-        ekleyin: <code className="bg-slate-200 px-1 py-0.5 rounded">/a/&lt;slug&gt;</code>
+  <div className="flex min-h-full items-center justify-center p-6">
+    <div className="max-w-md space-y-3 text-center">
+      <h1 className="text-2xl font-semibold tracking-tight">DBCreate Admin</h1>
+      <p className="text-sm text-muted-foreground">
+        Bir admin paneline ulaşmak için URL’in sonuna panel slug’ınızı ekleyin:{" "}
+        <code className="rounded bg-muted px-1 py-0.5">/a/&lt;slug&gt;</code>
       </p>
     </div>
   </div>
 );
 
 const NotFound = () => (
-  <div className="flex min-h-screen items-center justify-center p-6">
-    <div className="max-w-md text-center space-y-2">
+  <div className="flex min-h-full items-center justify-center p-6">
+    <div className="max-w-md space-y-2 text-center">
       <h1 className="text-3xl font-semibold">404</h1>
-      <p className="text-slate-600">Sayfa bulunamadi.</p>
+      <p className="text-sm text-muted-foreground">Sayfa bulunamadı.</p>
     </div>
   </div>
 );

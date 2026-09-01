@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "@/lib/api";
 import { useT } from "@/i18n/useT";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import { toastApiError } from "@/lib/apiError";
 import { toast } from "sonner";
 import type { View } from "@dbcreate/client";
@@ -116,6 +117,7 @@ function ViewDialog({
 export function ViewsPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const t = useT();
+  const ask = useAskConfirm();
   const api = useApi();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -184,6 +186,15 @@ export function ViewsPage() {
                     <Button variant="ghost" size="sm" onClick={() => setExecutingView(executingView === view.id ? null : view.id)}>
                       <Play className="h-4 w-4" />
                     </Button>
+                    {view.tableId && (
+                      <Link
+                        to={`/projects/${projectId}/tables/${view.tableId}/rows?view=${view.id}`}
+                      >
+                        <Button variant="ghost" size="sm">
+                          {t("views.openInRows")}
+                        </Button>
+                      </Link>
+                    )}
                     <Button variant="ghost" size="sm" onClick={() => {
                       setEditing(view);
                       setDialogOpen(true);
@@ -191,9 +202,11 @@ export function ViewsPage() {
                       {t("views.edit")}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => {
-                      if (confirm(t("views.deleteConfirm", { name: view.name }))) {
-                        deleteMutation.mutate(view.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("views.deleteConfirm", { name: view.name }),
+                        onConfirm: () => deleteMutation.mutate(view.id),
+                      });
                     }}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -231,7 +244,7 @@ export function ViewsPage() {
                       </table>
                     </div>
                   )}
-                  <p className="mt-1 text-xs text-muted-foreground">{results.meta.total} kayıt</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t("views.results.count", { total: results.meta.total })}</p>
                 </CardContent>
               )}
             </Card>

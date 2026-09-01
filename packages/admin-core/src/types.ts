@@ -45,7 +45,8 @@ export type AdminFieldOverrideInputType =
   | "json"
   | "password"
   | "email"
-  | "url";
+  | "url"
+  | "media";
 
 export type AdminFieldOverride = {
   id: string;
@@ -94,6 +95,7 @@ export type ResourceField = {
   visibleInForm: boolean;
   readonly: boolean;
   required: boolean;
+  autoFilledOnCreate: boolean;
   optionsJson: string | null;
   sortOrder: number;
   isPrimary: boolean;

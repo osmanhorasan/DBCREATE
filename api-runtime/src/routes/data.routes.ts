@@ -2,8 +2,11 @@ import { randomUUID } from "node:crypto";
 import { Router, type Request } from "express";
 import {
   applyFieldMask,
+  applyGeneratedColumnDefaults,
   evaluatePermission,
   parseQuery,
+  planOnDelete,
+  relationsToPlanInput,
   rowMatchesFilters,
   sortRows,
   validateRowForCreate,
@@ -143,11 +146,21 @@ export const buildDataRouter = () => {
       if (!perm.allowed) return res.status(403).json(fail("Yetkisiz.", ErrorCode.FORBIDDEN));
 
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const validation = validateRowForCreate(table, body);
+      const withDefaults = applyGeneratedColumnDefaults(
+        body,
+        table.columns,
+        "create",
+        randomUUID,
+      );
+      const validation = validateRowForCreate(table, withDefaults);
       if (!validation.ok) return res.status(400).json(fail(validation.error, ErrorCode.VALIDATION));
 
       const db = await getDb();
-      const id = randomUUID();
+      const generatedId = validation.data.id;
+      const id =
+        typeof generatedId === "string" && generatedId.length > 0
+          ? generatedId
+          : randomUUID();
       const now = new Date().toISOString();
       await db.run(
         `INSERT INTO rows_meta (id, project_id, table_id, data_json, created_at, updated_at)
@@ -191,7 +204,12 @@ export const buildDataRouter = () => {
       if (!current) return res.status(404).json(fail("Kayit bulunamadi.", ErrorCode.NOT_FOUND));
       const validation = validateRowForUpdate(
         table,
-        (req.body ?? {}) as Record<string, unknown>,
+        applyGeneratedColumnDefaults(
+          (req.body ?? {}) as Record<string, unknown>,
+          table.columns,
+          "update",
+          randomUUID,
+        ),
       );
       if (!validation.ok) return res.status(400).json(fail(validation.error, ErrorCode.VALIDATION));
 
@@ -226,6 +244,92 @@ export const buildDataRouter = () => {
       if (!perm.allowed) return res.status(403).json(fail("Yetkisiz.", ErrorCode.FORBIDDEN));
 
       const db = await getDb();
+      const current = await db.get<StoredRow>(
+        `SELECT * FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?`,
+        req.params.rowId,
+        ctx.project.projectId,
+        table.id,
+      );
+      if (!current) return res.status(404).json(fail("Kayit bulunamadi.", ErrorCode.NOT_FOUND));
+
+      const relations = ctx.project.relations ?? [];
+      if (relations.length > 0) {
+        const rowsByTable = new Map<string, Array<{ id: string; data: Record<string, unknown> }>>();
+        for (const t of ctx.project.tables) {
+          const all = await db.all<StoredRow[]>(
+            `SELECT * FROM rows_meta WHERE project_id = ? AND table_id = ?`,
+            ctx.project.projectId,
+            t.id,
+          );
+          rowsByTable.set(
+            t.id,
+            all.map((r) => ({ id: r.id, data: parseStored(r).data })),
+          );
+        }
+        const columnsByTable = new Map(ctx.project.tables.map((t) => [t.id, t.columns]));
+        const parsed = parseStored(current);
+        const plan = planOnDelete({
+          tableId: table.id,
+          row: { id: parsed.id, data: parsed.data },
+          relations: relationsToPlanInput(relations, ctx.project.tables),
+          rowsByTable,
+          columnsByTable,
+        });
+        if (!plan.ok) return res.status(409).json(fail(plan.error, ErrorCode.CONFLICT));
+
+        for (const d of plan.deletes) {
+          if (d.tableId === table.id) continue;
+          const childPerm = evaluatePermission(ctx.actor!, ctx.permissions, d.tableId, "delete");
+          if (!childPerm.allowed) {
+            return res
+              .status(403)
+              .json(fail("Bagli kayitlari silmeye yetkiniz yok.", ErrorCode.FORBIDDEN));
+          }
+        }
+        for (const u of plan.updates) {
+          const childPerm = evaluatePermission(ctx.actor!, ctx.permissions, u.tableId, "update");
+          if (!childPerm.allowed) {
+            return res
+              .status(403)
+              .json(fail("Bagli kayitlari guncellemeye yetkiniz yok.", ErrorCode.FORBIDDEN));
+          }
+        }
+
+        await db.exec("BEGIN");
+        try {
+          const now = new Date().toISOString();
+          for (const u of plan.updates) {
+            const row = await db.get<StoredRow>(
+              `SELECT * FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?`,
+              u.rowId,
+              ctx.project.projectId,
+              u.tableId,
+            );
+            if (!row) continue;
+            const data = { ...parseStored(row).data, ...u.patch };
+            await db.run(
+              `UPDATE rows_meta SET data_json = ?, updated_at = ? WHERE id = ?`,
+              JSON.stringify(data),
+              now,
+              row.id,
+            );
+          }
+          for (const d of plan.deletes) {
+            await db.run(
+              `DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?`,
+              d.rowId,
+              ctx.project.projectId,
+              d.tableId,
+            );
+          }
+          await db.exec("COMMIT");
+        } catch (error) {
+          await db.exec("ROLLBACK");
+          throw error;
+        }
+        return res.json(ok(null));
+      }
+
       const result = await db.run(
         `DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?`,
         req.params.rowId,

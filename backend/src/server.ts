@@ -21,6 +21,17 @@ const start = async () => {
   server.listen(port, host, () => {
     logger.info({ host, port }, `Server running at http://${host}:${port}`);
   });
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      logger.fatal(
+        { host, port },
+        `Port ${port} dolu (EADDRINUSE). Eski süreci kapatın veya PORT değiştirin.`,
+      );
+      process.exit(1);
+    }
+    logger.fatal({ err }, "server-listen-failed");
+    process.exit(1);
+  });
 };
 
 start().catch((error) => {

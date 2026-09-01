@@ -39,6 +39,11 @@ export type WebhookRow = {
   active: number;
   created_at: string;
   updated_at: string;
+  last_error?: string | null;
+  last_status_code?: number | null;
+  last_attempt_at?: string | null;
+  failure_count?: number | null;
+  delivery_count?: number | null;
 };
 
 export type WebhookLogRow = {
@@ -64,6 +69,11 @@ export const mapWebhook = (row: WebhookRow) => ({
   active: row.active === 1,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  lastError: row.last_error ?? null,
+  lastStatusCode: row.last_status_code ?? null,
+  lastAttemptAt: row.last_attempt_at ?? null,
+  failedDeliveries: Number(row.failure_count ?? 0),
+  deliveryCount: Number(row.delivery_count ?? 0),
 });
 
 export type WebhookOutput = ReturnType<typeof mapWebhook>;

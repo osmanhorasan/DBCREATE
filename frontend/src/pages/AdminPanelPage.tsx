@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useMutation,
@@ -8,9 +8,13 @@ import {
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   FileCode2,
+  Folder,
   Hammer,
   Power,
   PowerOff,
@@ -25,6 +29,7 @@ import type {
 } from "@dbcreate/client";
 import { useApi } from "@/lib/api";
 import { useSettings } from "@/store/settings";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -39,6 +44,8 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n/useT";
+import { RuntimeHealthBanner } from "@/components/RuntimeHealthBanner";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 
 const INPUT_TYPES: AdminFieldOverrideInputType[] = [
   "text",
@@ -53,6 +60,7 @@ const INPUT_TYPES: AdminFieldOverrideInputType[] = [
   "password",
   "email",
   "url",
+  "media",
 ];
 
 const deriveAdminBase = (studioBaseUrl: string): string => {
@@ -66,11 +74,31 @@ const deriveAdminBase = (studioBaseUrl: string): string => {
   }
 };
 
+function FieldMessage({
+  tone = "hint",
+  children,
+}: {
+  tone?: "hint" | "error";
+  children: ReactNode;
+}) {
+  return (
+    <p
+      className={cn(
+        "mt-1 text-xs",
+        tone === "error" ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
 export function AdminPanelPage() {
   const { projectId = "" } = useParams<{ projectId: string }>();
   const api = useApi();
   const qc = useQueryClient();
   const t = useT();
+  const ask = useAskConfirm();
   const baseUrl = useSettings((s) => s.baseUrl);
   const adminBase = useMemo(() => deriveAdminBase(baseUrl), [baseUrl]);
 
@@ -149,10 +177,13 @@ export function AdminPanelPage() {
         sortOrder?: number;
       };
     }) => api.adminPanel.updateResource(projectId, resourceId, patch),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void qc.invalidateQueries({
         queryKey: ["adminPanel", projectId, "resources"],
       });
+      if (vars.patch.label !== undefined) {
+        toast.success(t("adminPanel.resource.saved"));
+      }
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -177,38 +208,74 @@ export function AdminPanelPage() {
   const resources = resourcesQ.data ?? [];
   const tables = tablesQ.data ?? [];
 
+  if (configQ.isLoading) {
+    return (
+      <div className="p-6 text-sm text-muted-foreground">{t("common.loading")}</div>
+    );
+  }
+
   const previewUrl = config
     ? `${adminBase}/a/${encodeURIComponent(config.slug)}`
     : null;
+  const titleOk = title.trim().length > 0;
+  const slugOk = slug.trim().length >= 2;
+  const canSaveConfig = titleOk && slugOk;
 
   return (
     <div className="space-y-6 p-6">
       <Link
         to={`/projects/${projectId}`}
-        className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-3 w-3" />
         {t("snapshots.back")}
       </Link>
 
-      <div className="mb-4">
-        <h2 className="text-xl font-semibold">{t("adminPanel.page.title")}</h2>
-        <p className="text-xs text-muted-foreground">
+      <RuntimeHealthBanner url={`${adminBase}/`} />
+
+      <div>
+        <h1 className="text-2xl font-semibold">{t("adminPanel.page.title")}</h1>
+        <p className="text-sm text-muted-foreground">
           {t("adminPanel.page.subtitle")}
         </p>
+        <nav className="mt-3 flex flex-wrap gap-2 text-xs">
+          {(
+            [
+              ["admin-status", "adminPanel.jump.status"],
+              ["admin-resources", "adminPanel.jump.resources"],
+              ["admin-codegen", "adminPanel.jump.codegen"],
+            ] as const
+          ).map(([id, key]) => (
+            <a
+              key={id}
+              href={`#${id}`}
+              className="rounded-full border border-border px-2.5 py-1 text-muted-foreground hover:border-primary hover:text-foreground"
+            >
+              {t(key)}
+            </a>
+          ))}
+        </nav>
       </div>
 
-      <Card>
+      <Card id="admin-status" className="scroll-mt-6">
         <CardHeader>
-          <CardTitle className="flex items-center justify-between gap-3">
+          <CardTitle className="flex flex-wrap items-center justify-between gap-3">
             <span>{t("adminPanel.status.title")}</span>
             {config && (
               <div className="flex items-center gap-2 text-sm">
                 <Switch
                   checked={config.enabled}
-                  onCheckedChange={(checked) =>
-                    saveConfig.mutate({ enabled: checked })
-                  }
+                  onCheckedChange={(checked) => {
+                    if (!checked) {
+                      ask({
+                        title: t("adminPanel.status.disabled"),
+                        description: t("adminPanel.status.disableConfirm"),
+                        onConfirm: () => saveConfig.mutate({ enabled: false }),
+                      });
+                      return;
+                    }
+                    saveConfig.mutate({ enabled: true });
+                  }}
                   disabled={saveConfig.isPending}
                 />
                 <span>
@@ -222,25 +289,68 @@ export function AdminPanelPage() {
           <CardDescription>{t("adminPanel.status.description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {previewUrl ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <a
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+                href={previewUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {previewUrl}
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2"
+                onClick={() => {
+                  void navigator.clipboard.writeText(previewUrl);
+                  toast.success(t("adminPanel.status.urlCopied"));
+                }}
+              >
+                <Copy className="h-3 w-3" />
+                {t("adminPanel.status.copyUrl")}
+              </Button>
+            </div>
+          ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label>{t("adminPanel.fields.title")}</Label>
+            <div>
+              <Label htmlFor="admin-title">{t("adminPanel.fields.title")}</Label>
               <Input
+                id="admin-title"
                 value={title}
                 onChange={(e) => handleConfigChange("title", e.target.value)}
+                aria-invalid={!titleOk}
+                className={!titleOk ? "border-destructive" : undefined}
               />
+              {!titleOk ? (
+                <FieldMessage tone="error">{t("adminPanel.fields.titleRequired")}</FieldMessage>
+              ) : (
+                <FieldMessage>{t("adminPanel.fields.titleHint")}</FieldMessage>
+              )}
             </div>
-            <div className="space-y-1">
-              <Label>{t("adminPanel.fields.slug")}</Label>
+            <div>
+              <Label htmlFor="admin-slug">{t("adminPanel.fields.slug")}</Label>
               <Input
+                id="admin-slug"
                 value={slug}
                 onChange={(e) => handleConfigChange("slug", e.target.value)}
+                aria-invalid={!slugOk}
+                className={!slugOk ? "border-destructive" : undefined}
               />
+              {!slugOk ? (
+                <FieldMessage tone="error">{t("adminPanel.fields.slugRequired")}</FieldMessage>
+              ) : (
+                <FieldMessage>{t("adminPanel.fields.slugHint")}</FieldMessage>
+              )}
             </div>
           </div>
-          <div className="space-y-1">
-            <Label>{t("adminPanel.fields.description")}</Label>
+          <div>
+            <Label htmlFor="admin-description">{t("adminPanel.fields.description")}</Label>
             <Textarea
+              id="admin-description"
               value={description}
               onChange={(e) => handleConfigChange("description", e.target.value)}
               rows={3}
@@ -252,12 +362,12 @@ export function AdminPanelPage() {
             <Button
               onClick={() =>
                 saveConfig.mutate({
-                  title,
-                  slug,
+                  title: title.trim(),
+                  slug: slug.trim(),
                   description: description.trim() || null,
                 })
               }
-              disabled={saveConfig.isPending}
+              disabled={saveConfig.isPending || !canSaveConfig}
             >
               <Save className="size-4" /> {t("common.save")}
             </Button>
@@ -273,12 +383,12 @@ export function AdminPanelPage() {
               </a>
             )}
             {!config?.enabled ? (
-              <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-2 py-1 rounded">
+              <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400">
                 <PowerOff className="size-3" />
                 {t("adminPanel.status.publicOff")}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 px-2 py-1 rounded">
+              <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400">
                 <Power className="size-3" />
                 {t("adminPanel.status.publicOn")}
               </span>
@@ -287,9 +397,9 @@ export function AdminPanelPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="admin-resources" className="scroll-mt-6">
         <CardHeader>
-          <CardTitle className="flex items-center justify-between gap-3">
+          <CardTitle className="flex flex-wrap items-center justify-between gap-3">
             <span>{t("adminPanel.resources.title")}</span>
             <Button
               variant="outline"
@@ -302,14 +412,27 @@ export function AdminPanelPage() {
             </Button>
           </CardTitle>
           <CardDescription>
-            {t("adminPanel.resources.description")} (
-            {resources.length}/{tables.length})
+            {t("adminPanel.resources.description")}{" "}
+            {t("adminPanel.resources.count", {
+              ready: resources.length,
+              total: tables.length,
+            })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {resources.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-              {t("adminPanel.resources.empty")}
+          {resourcesQ.isLoading ? (
+            <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+          ) : resources.length === 0 ? (
+            <div className="space-y-3 rounded-md border border-dashed border-primary/40 bg-primary/5 px-4 py-6 text-center">
+              <p className="text-sm">{t("adminPanel.resources.empty")}</p>
+              <Button
+                type="button"
+                disabled={bootstrap.isPending || tables.length === 0}
+                onClick={() => bootstrap.mutate()}
+              >
+                <Hammer className="size-4" />
+                {t("adminPanel.resources.bootstrap")}
+              </Button>
             </div>
           ) : (
             <div className="space-y-2">
@@ -321,7 +444,15 @@ export function AdminPanelPage() {
                   onPatch={(patch) =>
                     updateResource.mutate({ resourceId: r.id, patch })
                   }
-                  onDelete={() => deleteResource.mutate(r.id)}
+                  onDelete={() => {
+                    ask({
+                      title: t("common.delete"),
+                      description: t("adminPanel.resources.deleteConfirm", {
+                        name: r.label,
+                      }),
+                      onConfirm: () => deleteResource.mutate(r.id),
+                    });
+                  }}
                 />
               ))}
             </div>
@@ -330,6 +461,58 @@ export function AdminPanelPage() {
       </Card>
 
       <AdminCodegenCard projectId={projectId} />
+    </div>
+  );
+}
+
+function CodegenFileTree({
+  files,
+}: {
+  files: Array<{ path: string; content: string }>;
+}) {
+  const t = useT();
+  const groups = useMemo(() => {
+    const map = new Map<string, Array<{ path: string; name: string; bytes: number }>>();
+    for (const f of files) {
+      const slash = f.path.lastIndexOf("/");
+      const dir = slash === -1 ? "." : f.path.slice(0, slash);
+      const name = slash === -1 ? f.path : f.path.slice(slash + 1);
+      const list = map.get(dir) ?? [];
+      list.push({ path: f.path, name, bytes: f.content.length });
+      map.set(dir, list);
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [files]);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <span className="font-medium">{t("adminPanel.codegen.preview")}</span>
+        <span>{t("adminPanel.codegen.fileCount", { count: files.length })}</span>
+      </div>
+      <div className="max-h-80 overflow-auto rounded-md border bg-muted/30 p-2 text-xs">
+        <ul className="space-y-2">
+          {groups.map(([dir, items]) => (
+            <li key={dir}>
+              <div className="mb-1 flex items-center gap-1 font-medium text-foreground">
+                <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="font-mono">{dir}</span>
+              </div>
+              <ul className="ml-5 space-y-0.5 font-mono text-muted-foreground">
+                {items.map((item) => (
+                  <li key={item.path} className="flex items-center gap-2">
+                    <FileCode2 className="size-3.5 shrink-0" />
+                    <span className="truncate">{item.name}</span>
+                    <span className="ml-auto shrink-0 tabular-nums">
+                      {item.bytes} B
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -343,7 +526,7 @@ function AdminCodegenCard({ projectId }: { projectId: string }) {
   const previewQ = useQuery({
     queryKey: ["adminPanel", projectId, "codegen", stack],
     queryFn: () => api.adminPanel.codegen.result(projectId, { stack }),
-    enabled: false,
+    enabled: true,
   });
 
   const handleDownload = async () => {
@@ -374,7 +557,7 @@ function AdminCodegenCard({ projectId }: { projectId: string }) {
   const files = previewQ.data?.files ?? [];
 
   return (
-    <Card>
+    <Card id="admin-codegen" className="scroll-mt-6">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Hammer className="size-4" />
@@ -420,32 +603,11 @@ function AdminCodegenCard({ projectId }: { projectId: string }) {
           </Button>
         </div>
         {files.length > 0 ? (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="font-medium">
-                {t("adminPanel.codegen.preview")}
-              </span>
-              <span>
-                {t("adminPanel.codegen.fileCount", { count: files.length })}
-              </span>
-            </div>
-            <div className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-2 text-xs font-mono">
-              <ul className="space-y-1">
-                {files.map((f) => (
-                  <li
-                    key={f.path}
-                    className="flex items-center gap-2 text-muted-foreground"
-                  >
-                    <FileCode2 className="size-4 shrink-0" />
-                    <span>{f.path}</span>
-                    <span className="ml-auto text-xs">
-                      {f.content.length} B
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
+          <CodegenFileTree files={files} />
+        ) : previewQ.isFetching ? (
+          <p className="text-xs text-muted-foreground">
+            {t("adminPanel.codegen.previewLoading")}
+          </p>
         ) : (
           <p className="text-xs text-muted-foreground">
             {t("adminPanel.codegen.empty")}
@@ -480,18 +642,34 @@ function ResourceRow({
 
   return (
     <div className="rounded-md border border-border bg-card">
-      <div className="flex items-center justify-between gap-3 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex-1 flex items-center gap-3 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          title={t("adminPanel.resources.expandHint")}
         >
-          <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
+          {open ? (
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+          )}
+          <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
             {resource.tableName}
           </code>
-          <span className="text-sm font-medium">{resource.label}</span>
+          <span className="truncate text-sm font-medium">{resource.label}</span>
         </button>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              "hidden text-xs sm:inline",
+              resource.visible ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {resource.visible
+              ? t("adminPanel.resources.visibleOn")
+              : t("adminPanel.resources.visibleOff")}
+          </span>
           <Switch
             checked={resource.visible}
             onCheckedChange={(v) => onPatch({ visible: v })}
@@ -507,17 +685,21 @@ function ResourceRow({
         </div>
       </div>
       {open && (
-        <div className="border-t border-border px-3 py-3 space-y-3 bg-muted/30">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="space-y-1">
+        <div className="space-y-4 border-t border-border bg-muted/20 px-3 py-3">
+          <p className="text-xs text-muted-foreground">
+            {t("adminPanel.resources.expandHint")}
+          </p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
               <Label>{t("adminPanel.resource.label")}</Label>
               <Input value={label} onChange={(e) => setLabel(e.target.value)} />
             </div>
-            <div className="space-y-1">
+            <div>
               <Label>{t("adminPanel.resource.icon")}</Label>
               <Input value={icon} onChange={(e) => setIcon(e.target.value)} />
+              <FieldMessage>{t("adminPanel.resource.iconHint")}</FieldMessage>
             </div>
-            <div className="space-y-1">
+            <div>
               <Label>{t("adminPanel.resource.sortOrder")}</Label>
               <Input
                 type="number"
@@ -613,7 +795,7 @@ function FieldOverridesEditor({
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium uppercase text-muted-foreground">
-        {t("adminPanel.fields.title")}
+        {t("adminPanel.field.section")}
       </div>
       <div className="space-y-2">
         {columns.map((col) => {
@@ -767,6 +949,7 @@ function BoolTri({
   onChange: (v: boolean | null) => void;
   label: string;
 }) {
+  const t = useT();
   return (
     <div className="flex items-center gap-1">
       <span className="text-muted-foreground">{label}:</span>
@@ -778,9 +961,9 @@ function BoolTri({
         }}
         className="h-7 py-0 text-xs"
       >
-        <option value="auto">auto</option>
-        <option value="true">true</option>
-        <option value="false">false</option>
+        <option value="auto">{t("adminPanel.field.tri.auto")}</option>
+        <option value="true">{t("adminPanel.field.tri.yes")}</option>
+        <option value="false">{t("adminPanel.field.tri.no")}</option>
       </Select>
     </div>
   );

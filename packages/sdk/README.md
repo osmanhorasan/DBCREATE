@@ -256,6 +256,7 @@ client.restApi.roles.{list,create,update,delete,setPermissions}(...)
 client.restApi.permissions.list(projectId)
 client.restApi.audit.list(projectId, query?)
 client.restApi.openapiUrl(projectId, download?): string
+client.restApi.postmanUrl(projectId, download?): string
 client.restApi.codegen.{result,zipUrl,downloadZip}(projectId, opts?)
 ```
 

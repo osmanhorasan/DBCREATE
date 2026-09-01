@@ -9,4 +9,5 @@ export const SQLITE_TYPES = {
   datetime: "TEXT",
   json: "TEXT",
   uuid: "TEXT",
+  media: "TEXT",
 };

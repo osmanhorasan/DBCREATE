@@ -98,6 +98,12 @@ describe("REST API code generator (Phase 2)", () => {
     });
     expect(pkg.devDependencies.typescript).toBeTruthy();
     expect(pkg.scripts.build).toBe("tsc");
+
+    const readme = files.find((f) => f.path === "README.md")!.content;
+    expect(readme).toMatch(/API_KEY/);
+    expect(readme).toMatch(/openapi\.json/i);
+    expect(readme).toMatch(/npm start/);
+    expect(readme).toMatch(/real SQLite tables/);
   });
 
   it("includes valid OpenAPI 3.0 spec embedded as openapi.json", async () => {

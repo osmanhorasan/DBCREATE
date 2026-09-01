@@ -24,6 +24,8 @@ export const inferInputType = (
   if (t === "date") return "date";
   if (t === "datetime" || t === "timestamp") return "datetime";
   if (t === "json") return "json";
+  if (t === "media") return "media";
+  if (t === "text") return "textarea";
   const name = column.name.toLowerCase();
   if (name === "email" || name.endsWith("_email")) return "email";
   if (name === "password" || name.endsWith("_password")) return "password";
@@ -32,6 +34,29 @@ export const inferInputType = (
     return "textarea";
   return "text";
 };
+
+const STAMP_NAMES = new Set(["created_at", "updated_at", "createdAt", "updatedAt"]);
+
+const isStampColumn = (column: ColumnDescriptor): boolean => {
+  const type = column.type.toLowerCase();
+  return (
+    STAMP_NAMES.has(column.name) &&
+    (type === "datetime" || type === "date" || type === "timestamp")
+  );
+};
+
+/** PK / id and timestamps — server fills these; hide on create. */
+export const isAutoFilledOnCreate = (
+  column: ColumnDescriptor,
+  hasRelation: boolean,
+): boolean => {
+  if (hasRelation) return false;
+  if (column.isPrimary || column.name === "id") return true;
+  return isStampColumn(column);
+};
+
+const isUpdatedStamp = (column: ColumnDescriptor): boolean =>
+  column.name === "updated_at" || column.name === "updatedAt";
 
 /**
  * Bir kolon listesi + override listesi + relation listesinden bir admin
@@ -61,10 +86,21 @@ export const buildResourceFields = (
       const inputType: AdminFieldOverrideInputType =
         o?.inputType ?? inferred;
 
+      const autoFilledOnCreate = isAutoFilledOnCreate(column, hasRelation);
       const visibleInList = o?.visibleInList ?? !["password", "textarea", "json"].includes(inputType);
-      const visibleInForm = o?.visibleInForm ?? !column.isPrimary;
-      const readonly = o?.readonly ?? column.isPrimary;
-      const required = o?.required ?? (!column.nullable && !column.isPrimary && column.defaultValue === null);
+      const visibleInForm =
+        o?.visibleInForm ?? (!column.isPrimary && !isUpdatedStamp(column));
+      const readonly =
+        o?.readonly ??
+        (column.isPrimary ||
+          column.name === "id" ||
+          column.name === "created_at" ||
+          column.name === "createdAt");
+      const required =
+        o?.required ??
+        (!column.nullable &&
+          !autoFilledOnCreate &&
+          column.defaultValue === null);
 
       const field: ResourceField = {
         columnId: column.id,
@@ -76,6 +112,7 @@ export const buildResourceFields = (
         visibleInForm,
         readonly,
         required,
+        autoFilledOnCreate,
         optionsJson: o?.optionsJson ?? null,
         sortOrder: o?.sortOrder ?? column.sortOrder,
         isPrimary: column.isPrimary,

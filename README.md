@@ -7,7 +7,11 @@ CSV içeri/dışarı aktar, PostgreSQL/MySQL/SQLite SQL üret — sonra üzerind
 **dinamik veya generated REST API** ve **admin paneli** yayımla. Hepsi tek bir
 SQLite dosyası, sıfır cloud bağımlılığı.
 
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+**Dürüst tavan:** Studio satırları gerçek SQL tablosu değil; `rows_meta.data_json` içinde JSON tutulur, filtre/sıralama bellek içindedir. Codegen ZIP ayrı bir Node+SQLite projesi üretir (gerçek tablolar). GraphQL backend’de vardır, Studio UI yoktur (deneysel). Masaüstü (Tauri) yok — ürün lokal/self-host tarayıcıdır.
+
+Windows: `C:\Windows\System32\npm` stub’ını kullanmayın; Node.js kurulumundaki `npm.cmd` ile çalıştırın. Port kontrolü: `npm run doctor`.
+
+[![CI](https://github.com/osmanhorasan/DBCREATE/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 ![node](https://img.shields.io/badge/node-20%20%7C%2022-brightgreen)
 ![version](https://img.shields.io/badge/version-0.9.0-blue)
 ![license](https://img.shields.io/badge/license-Proprietary-lightgrey)
@@ -21,12 +25,12 @@ SQLite dosyası, sıfır cloud bağımlılığı.
 | **Şema yönetimi**        | Tablolar, kolonlar (10 tip), indexler, ilişkiler (1-1/1-N/N-M), ER diagramı (zoom/pan/minimap), şema diff & migration üretici   |
 | **Veri yönetimi**        | Satır CRUD, çoklu filtre/sıralama, virtualized scrolling, inline edit, bulk import/delete, CSV/JSON/SQL export                  |
 | **Yedek & versiyon**     | Snapshot al / geri yükle (yeni proje olarak), backup JSON export, snapshot diff + lehçeye özel migration SQL                    |
-| **Public REST API**      | `api-runtime` (port 3100): dinamik endpoint'ler, RBAC, JWT login, audit log                                                     |
+| **Public REST API**      | `api-runtime` (port 3100): dinamik endpoint'ler, RBAC, JWT login, audit log, Swagger UI, OpenAPI 3.0, Postman v2.1              |
 | **Admin paneli**         | `admin-runtime` (port 3200): şemadan üretilen CRUD UI; ZIP codegen (React + Vite)                                               |
 | **Code generator**       | Node + Express + SQLite çıktısı (Zod + auth + OpenAPI 3.0). ZIP indir, `npm install && npm run build`                           |
 | **Auth & güvenlik**      | scrypt, opaque Studio tokenları, multi-key API anahtarları, CORS allowlist, metrics token                                       |
 | **Gözlemlenebilirlik**   | pino, request-id (`x-request-id`), audit log, Prometheus `/metrics`, rate limit                                                 |
-| **DX & i18n**            | Cmd/Ctrl+K palet, kısayollar, dark/light tema, TR/EN                                                                            |
+| **DX & i18n**            | Cmd/Ctrl+K palet, kısayollar, dark/light tema, TR/EN (DE/ES kısmi)                                                              |
 | **Test & CI**            | Backend + api-runtime + admin-core + frontend Vitest, Playwright e2e, GitHub Actions Node 20/22                                 |
 
 ---

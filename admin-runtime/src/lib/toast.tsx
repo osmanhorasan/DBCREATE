@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { cn } from "./utils";
 
 export type ToastKind = "info" | "success" | "warning" | "error";
 
@@ -25,12 +26,7 @@ const dismiss = (id: string) => {
   emit();
 };
 
-const push = (
-  kind: ToastKind,
-  title: string,
-  description?: string,
-  duration = 4000,
-) => {
+const push = (kind: ToastKind, title: string, description?: string, duration = 4000) => {
   const id = `t${nextId++}`;
   items = [...items, { id, kind, title, description, duration }];
   emit();
@@ -42,27 +38,24 @@ const push = (
 
 export const toast = {
   info: (title: string, description?: string) => push("info", title, description),
-  success: (title: string, description?: string) =>
-    push("success", title, description),
-  warning: (title: string, description?: string) =>
-    push("warning", title, description),
-  error: (title: string, description?: string) =>
-    push("error", title, description, 5000),
+  success: (title: string, description?: string) => push("success", title, description),
+  warning: (title: string, description?: string) => push("warning", title, description),
+  error: (title: string, description?: string) => push("error", title, description, 5000),
   dismiss,
 };
 
 const KIND_STYLES: Record<ToastKind, string> = {
-  info: "border-slate-200 bg-white text-slate-800",
-  success: "border-emerald-200 bg-emerald-50 text-emerald-900",
-  warning: "border-amber-200 bg-amber-50 text-amber-900",
-  error: "border-red-200 bg-red-50 text-red-900",
+  info: "border-border bg-card text-card-foreground",
+  success: "border-emerald-500/30 bg-emerald-500/10 text-foreground",
+  warning: "border-amber-500/30 bg-amber-500/10 text-foreground",
+  error: "border-destructive/30 bg-destructive/10 text-destructive",
 };
 
 const KIND_DOT: Record<ToastKind, string> = {
-  info: "bg-slate-400",
+  info: "bg-muted-foreground",
   success: "bg-emerald-500",
   warning: "bg-amber-500",
-  error: "bg-red-500",
+  error: "bg-destructive",
 };
 
 export const Toaster = () => {
@@ -85,23 +78,22 @@ export const Toaster = () => {
         <div
           key={t.id}
           role="status"
-          className={`pointer-events-auto flex items-start gap-3 rounded-md border px-3 py-2 shadow-sm ${KIND_STYLES[t.kind]}`}
+          className={cn(
+            "pointer-events-auto flex items-start gap-3 rounded-md border px-3 py-2 shadow-sm",
+            KIND_STYLES[t.kind],
+          )}
         >
-          <span
-            className={`mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${KIND_DOT[t.kind]}`}
-          />
-          <div className="flex-1 min-w-0">
+          <span className={cn("mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full", KIND_DOT[t.kind])} />
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-medium leading-tight">{t.title}</p>
             {t.description && (
-              <p className="mt-0.5 text-xs text-slate-600 wrap-break-word">
-                {t.description}
-              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground wrap-break-word">{t.description}</p>
             )}
           </div>
           <button
             type="button"
             onClick={() => dismiss(t.id)}
-            className="-mr-1 text-slate-400 hover:text-slate-700 text-lg leading-none"
+            className="-mr-1 text-lg leading-none text-muted-foreground hover:text-foreground"
             aria-label="Kapat"
           >
             ×

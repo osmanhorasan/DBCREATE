@@ -217,8 +217,18 @@ dataRouter.delete("/:rowId", requireProjectRole("admin", "editor"), async (req, 
     const { projectId, tableId, rowId } = paramsRowSchema.parse(req.params);
     const result = await deleteRow(projectId, tableId, rowId);
     if (!result.ok) {
-      const status = "notFound" in result && result.notFound ? 404 : 400;
-      const code = status === 404 ? ErrorCode.NOT_FOUND : ErrorCode.VALIDATION;
+      const status =
+        "notFound" in result && result.notFound
+          ? 404
+          : "conflict" in result && result.conflict
+            ? 409
+            : 400;
+      const code =
+        status === 404
+          ? ErrorCode.NOT_FOUND
+          : status === 409
+            ? ErrorCode.CONFLICT
+            : ErrorCode.VALIDATION;
       return res.status(status).json(fail(result.error, code));
     }
     return res.json(ok({ deleted: result.deleted }));

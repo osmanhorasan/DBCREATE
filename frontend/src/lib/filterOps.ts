@@ -52,6 +52,7 @@ export function opsForType(type: string | undefined | null): FilterOp[] {
     case "string":
     case "text":
     case "uuid":
+    case "media":
       return TEXT_OPS;
     case "int":
     case "bigint":

@@ -12,7 +12,7 @@ type CRUDArgs = { id?: string; data?: string };
 
 const typeToGraphQL = (colType: string): string => {
   switch (colType) {
-    case "string": case "text": case "date": case "datetime": case "json": case "uuid":
+    case "string": case "text": case "date": case "datetime": case "json": case "uuid": case "media":
       return "String";
     case "int": return "Int";
     case "bigint": case "decimal": return "Float";

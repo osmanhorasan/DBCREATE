@@ -15,11 +15,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog } from "@/components/ui/dialog";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import type { ApiKeySummary } from "@dbcreate/client";
 
 export function ApiKeysCard() {
   const api = useApi();
   const t = useT();
+  const ask = useAskConfirm();
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [revealKey, setRevealKey] = useState<{ raw: string; name: string } | null>(null);
@@ -71,8 +73,11 @@ export function ApiKeysCard() {
 
   const onRevoke = (key: ApiKeySummary) => {
     if (key.revokedAt) return;
-    if (!window.confirm(t("settings.apiKeys.confirmRevoke"))) return;
-    revokeMut.mutate(key.id);
+    ask({
+      title: t("common.delete"),
+      description: t("settings.apiKeys.confirmRevoke"),
+      onConfirm: () => revokeMut.mutate(key.id),
+    });
   };
 
   const keys = keysQ.data ?? [];

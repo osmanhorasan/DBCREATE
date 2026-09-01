@@ -35,6 +35,7 @@ import type {
   RestApiProject,
   RestApiRole,
   RestApiUser,
+  FileRecord,
   Row,
   SearchRequest,
   Snapshot,
@@ -82,7 +83,7 @@ type RequestOptions = {
   body?: unknown;
   raw?: boolean;
   signal?: AbortSignal;
-  responseType?: "json" | "text" | "stream";
+  responseType?: "json" | "text" | "stream" | "blob";
 };
 
 const buildQuery = (query?: Record<string, string | number | boolean | undefined>): string => {
@@ -148,16 +149,27 @@ export class Client {
       Accept: "application/json",
     };
     if (this.token) headers["authorization"] = `Bearer ${this.token}`;
-    if (opts.body !== undefined) headers["content-type"] = "application/json";
+    const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+    if (opts.body !== undefined && !isForm) headers["content-type"] = "application/json";
 
     const fetchOpts: RequestInit = {
       method: opts.method ?? "GET",
       headers,
     };
-    if (opts.body !== undefined) fetchOpts.body = JSON.stringify(opts.body);
+    if (opts.body !== undefined) {
+      fetchOpts.body = isForm ? (opts.body as FormData) : JSON.stringify(opts.body);
+    }
     if (opts.signal) fetchOpts.signal = opts.signal;
 
     const response = await this.fetchImpl(url, fetchOpts);
+
+    if (opts.responseType === "blob") {
+      if (!response.ok) {
+        const text = await response.text();
+        throw new ApiClientError(text || response.statusText, response.status);
+      }
+      return (await response.blob()) as unknown as T;
+    }
 
     if (opts.responseType === "stream" || opts.responseType === "text") {
       if (!response.ok) {
@@ -414,6 +426,22 @@ export class Client {
     delete: (projectId: string, relationId: string) =>
       this.request<null>(`/api/projects/${projectId}/tables/relations/all/${relationId}`, {
         method: "DELETE",
+      }),
+  };
+
+  // ---------- FILES ----------
+  files = {
+    upload: (projectId: string, file: Blob, filename?: string) => {
+      const form = new FormData();
+      form.append("file", file, filename ?? "file");
+      return this.request<FileRecord>(`/api/projects/${projectId}/files`, {
+        method: "POST",
+        body: form,
+      });
+    },
+    getBlob: (projectId: string, fileId: string) =>
+      this.request<Blob>(`/api/projects/${projectId}/files/${fileId}`, {
+        responseType: "blob",
       }),
   };
 
@@ -803,6 +831,11 @@ export class Client {
     openapiUrl: (projectId: string, download = false) =>
       this.buildUrl(
         `/api/projects/${projectId}/rest-api/openapi.json`,
+        download ? { download: true } : undefined,
+      ),
+    postmanUrl: (projectId: string, download = false) =>
+      this.buildUrl(
+        `/api/projects/${projectId}/rest-api/postman.json`,
         download ? { download: true } : undefined,
       ),
     codegen: {

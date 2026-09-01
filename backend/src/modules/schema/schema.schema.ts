@@ -47,6 +47,7 @@ const columnTypeEnum = z.enum([
   "datetime",
   "json",
   "uuid",
+  "media",
 ]);
 
 export const createColumnSchema = z.object({

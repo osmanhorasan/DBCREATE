@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { buildRuntimeOpenApi } from "@dbcreate/runtime-core";
+import { buildPostmanCollection, buildRuntimeOpenApi } from "@dbcreate/runtime-core";
 import { getRuntimeSchemaForProject } from "./apiRuntime.schemaResolver";
 import {
   RUNTIME_ACTIONS,
@@ -405,6 +405,41 @@ apiRuntimeRouter.get("/openapi.json", async (req, res, next) => {
     }
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     return res.send(JSON.stringify(doc, null, 2));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+apiRuntimeRouter.get("/postman.json", async (req, res, next) => {
+  try {
+    const { projectId } = paramsSchema.parse(req.params);
+    const scope = getUserScope(req);
+    const apiProject = await ensureProjectAndApi(projectId, scope);
+    if (!apiProject) return res.status(404).json(fail("Proje bulunamadi.", ErrorCode.NOT_FOUND));
+
+    const schema = await getRuntimeSchemaForProject(projectId);
+    if (!schema) return res.status(404).json(fail("Proje sema bulunamadi.", ErrorCode.NOT_FOUND));
+
+    const origin = (
+      process.env.API_RUNTIME_PUBLIC_URL ||
+      `http://127.0.0.1:${process.env.API_RUNTIME_PORT || "3100"}`
+    ).replace(/\/$/, "");
+    const doc = buildRuntimeOpenApi(schema, {
+      serverUrl: `${origin}/p/${apiProject.slug}`,
+    });
+    const collection = buildPostmanCollection(doc, {
+      auth: "runtime",
+      collectionId: `runtime-${apiProject.slug}`,
+      groupByTag: true,
+    });
+    if (req.query.download === "true") {
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${apiProject.slug}-postman-collection.json"`,
+      );
+    }
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    return res.send(JSON.stringify(collection, null, 2));
   } catch (error) {
     return next(error);
   }

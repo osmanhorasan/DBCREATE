@@ -156,6 +156,34 @@ describe("REST API runtime management endpoints", () => {
     expect(res.body.openapi).toBe("3.0.3");
     expect(res.body.paths["/users"]).toBeTruthy();
     expect(res.body.paths["/auth/login"]).toBeTruthy();
+    expect(res.body.paths["/files"]).toBeTruthy();
+    expect(res.body.paths["/files/{fileId}"]).toBeTruthy();
+  });
+
+  it("serves Postman collection for the runtime", async () => {
+    const res = await auth(
+      api.get(`/api/projects/${projectId}/rest-api/postman.json`),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.info.schema).toContain("collection/v2.1.0");
+    const variableKeys = (res.body.variable as Array<{ key: string }>).map(
+      (v) => v.key,
+    );
+    expect(variableKeys).toContain("baseUrl");
+    expect(variableKeys).toContain("token");
+    expect(variableKeys).toContain("apiToken");
+    expect(variableKeys).not.toContain("apiKey");
+    expect(Array.isArray(res.body.item)).toBe(true);
+    expect(res.body.item.some((folder: { item?: unknown[] }) => Array.isArray(folder.item))).toBe(
+      true,
+    );
+
+    const download = await auth(
+      api.get(`/api/projects/${projectId}/rest-api/postman.json`).query({ download: true }),
+    );
+    expect(download.status).toBe(200);
+    expect(download.headers["content-disposition"]).toContain("attachment");
+    expect(download.headers["content-disposition"]).toContain("postman-collection.json");
   });
 
   it("generates a node-express scaffold via codegen", async () => {

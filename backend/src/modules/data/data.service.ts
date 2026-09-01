@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "../../db/sqlite";
-import { getTableById, listColumns } from "../schema/schema.service";
+import { getTableById, listColumns, listRelations, listTables } from "../schema/schema.service";
 import { executeHookPlugins } from "../plugins/plugins.service";
 import { fireWebhooks } from "../webhooks/webhooks.service";
 import { broadcastToProject } from "../ws/ws.service";
 import { readColumnValidations, validateWithRules } from "../validation/validation.service";
+import {
+  isValidMediaValue,
+  planOnDelete,
+  relationsToPlanInput,
+  type ColumnSchema,
+  type DeletePlan,
+} from "@dbcreate/runtime-core";
 import type {
   FilterGroup,
   FilterOp,
@@ -15,6 +22,50 @@ import type {
 } from "./data.schema";
 
 type ColumnMeta = Awaited<ReturnType<typeof listColumns>>[number];
+
+const STAMP_NAMES = new Set(["created_at", "updated_at", "createdAt", "updatedAt"]);
+
+const isBlank = (value: unknown): boolean =>
+  value === undefined || value === null || value === "";
+
+const fkColumnIdsForTable = async (projectId: string, tableId: string): Promise<Set<string>> => {
+  const relations = await listRelations(projectId);
+  return new Set(
+    relations
+      .filter((rel) => rel.sourceTableId === tableId)
+      .map((rel) => rel.sourceColumnId),
+  );
+};
+
+export const applyGeneratedColumnDefaults = (
+  data: Record<string, unknown>,
+  columns: ColumnMeta[],
+  fkColumnIds: Set<string>,
+  mode: "create" | "update",
+): Record<string, unknown> => {
+  const now = new Date().toISOString();
+  const out = { ...data };
+  for (const col of columns) {
+    if (fkColumnIds.has(col.id)) continue;
+    const blank = isBlank(out[col.name]);
+    if (col.type === "uuid" && blank && mode === "create") {
+      if (!col.nullable || col.isPrimary || col.name === "id") {
+        out[col.name] = randomUUID();
+      }
+      continue;
+    }
+    if (STAMP_NAMES.has(col.name) && (col.type === "datetime" || col.type === "date")) {
+      const stamp = col.type === "date" ? now.slice(0, 10) : now;
+      if (mode === "create" && blank) {
+        out[col.name] = stamp;
+      }
+      if (mode === "update" && (col.name === "updated_at" || col.name === "updatedAt")) {
+        out[col.name] = stamp;
+      }
+    }
+  }
+  return out;
+};
 
 type StoredRow = {
   id: string;
@@ -363,6 +414,27 @@ export const validateRowPayload = async (
     }
     data[col.name] = coerced.value;
 
+    if (col.type === "media" && typeof coerced.value === "string") {
+      if (coerced.value.trim() === "") {
+        if (!col.nullable) {
+          errors.push({
+            field: col.name,
+            code: "TYPE_MISMATCH",
+            message: `${col.name} tipi gecersiz (media)`,
+          });
+          continue;
+        }
+        data[col.name] = null;
+      } else if (!isValidMediaValue(coerced.value)) {
+        errors.push({
+          field: col.name,
+          code: "TYPE_MISMATCH",
+          message: `${col.name} tipi gecersiz (media)`,
+        });
+        continue;
+      }
+    }
+
     if (col.isUnique || col.isPrimary) {
       const target = uniqueKey(coerced.value);
       const clash = existingRows.some(
@@ -539,7 +611,8 @@ export const createRow = async (
   if (!table) return { ok: false as const, error: "Tablo bulunamadi.", notFound: true as const };
 
   const columns = await listColumns(projectId, tableId);
-  let payload = { ...data };
+  const fkColumnIds = await fkColumnIdsForTable(projectId, tableId);
+  let payload = applyGeneratedColumnDefaults({ ...data }, columns, fkColumnIds, "create");
 
   const before = await executeHookPlugins(projectId, tableId, "beforeInsert", {
     data: payload,
@@ -549,6 +622,7 @@ export const createRow = async (
   if (before.data && typeof before.data === "object") {
     payload = before.data as Record<string, unknown>;
   }
+  payload = applyGeneratedColumnDefaults(payload, columns, fkColumnIds, "create");
 
   const validated = await executeHookPlugins(projectId, tableId, "validate", {
     data: payload,
@@ -595,7 +669,13 @@ export const updateRow = async (
   if (!existing) return { ok: false as const, error: "Satir bulunamadi.", notFound: true as const };
 
   const columns = await listColumns(projectId, tableId);
-  let payload = { ...existing.data, ...data };
+  const fkColumnIds = await fkColumnIdsForTable(projectId, tableId);
+  let payload = applyGeneratedColumnDefaults(
+    { ...existing.data, ...data },
+    columns,
+    fkColumnIds,
+    "update",
+  );
 
   const before = await executeHookPlugins(projectId, tableId, "beforeUpdate", {
     data: payload,
@@ -607,6 +687,7 @@ export const updateRow = async (
   if (before.data && typeof before.data === "object") {
     payload = before.data as Record<string, unknown>;
   }
+  payload = applyGeneratedColumnDefaults(payload, columns, fkColumnIds, "update");
 
   const validated = await executeHookPlugins(projectId, tableId, "validate", {
     data: payload,
@@ -642,6 +723,84 @@ export const updateRow = async (
   return { ok: true as const, data: updated! };
 };
 
+const loadFkDeleteContext = async (projectId: string) => {
+  const tables = await listTables(projectId);
+  const relations = await listRelations(projectId);
+  const columnsByTable = new Map<string, ColumnSchema[]>();
+  const rowsByTable = new Map<string, Array<{ id: string; data: Record<string, unknown> }>>();
+  for (const table of tables) {
+    const cols = await listColumns(projectId, table.id);
+    columnsByTable.set(table.id, cols);
+    const rows = await loadAllRows(projectId, table.id);
+    rowsByTable.set(
+      table.id,
+      rows.map((r) => ({ id: r.id, data: r.data })),
+    );
+  }
+  return {
+    relations: relationsToPlanInput(
+      relations,
+      tables.map((t) => ({
+        id: t.id,
+        name: t.name,
+        columns: columnsByTable.get(t.id) ?? [],
+      })),
+    ),
+    columnsByTable,
+    rowsByTable,
+  };
+};
+
+const applyFkDeletePlan = async (
+  projectId: string,
+  plan: Extract<DeletePlan, { ok: true }>,
+  snapshot: Map<string, Record<string, unknown>>,
+) => {
+  const db = await getDb();
+  await db.exec("BEGIN");
+  try {
+    const now = new Date().toISOString();
+    for (const u of plan.updates) {
+      const current = await db.get<StoredRow>(
+        "SELECT * FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
+        u.rowId,
+        projectId,
+        u.tableId,
+      );
+      if (!current) continue;
+      const data = { ...(JSON.parse(current.data_json) as Record<string, unknown>), ...u.patch };
+      await db.run(
+        "UPDATE rows_meta SET data_json = ?, updated_at = ? WHERE id = ?",
+        JSON.stringify(data),
+        now,
+        current.id,
+      );
+    }
+    for (const d of plan.deletes) {
+      await db.run(
+        "DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
+        d.rowId,
+        projectId,
+        d.tableId,
+      );
+    }
+    await db.exec("COMMIT");
+  } catch (error) {
+    await db.exec("ROLLBACK");
+    throw error;
+  }
+
+  for (const u of plan.updates) {
+    const previous = snapshot.get(`${u.tableId}:${u.rowId}`);
+    const next = { ...(previous ?? {}), ...u.patch };
+    emitSideEffects(projectId, u.tableId, "update", u.rowId, next, previous);
+  }
+  for (const d of plan.deletes) {
+    const data = snapshot.get(`${d.tableId}:${d.rowId}`) ?? null;
+    emitSideEffects(projectId, d.tableId, "delete", d.rowId, data);
+  }
+};
+
 export const deleteRow = async (projectId: string, tableId: string, rowId: string) => {
   const existing = await getStoredRow(projectId, tableId, rowId);
   if (!existing) return { ok: false as const, error: "Satir bulunamadi.", notFound: true as const };
@@ -653,23 +812,49 @@ export const deleteRow = async (projectId: string, tableId: string, rowId: strin
   });
   if (!before.ok) return { ok: false as const, error: before.error };
 
-  const db = await getDb();
-  const result = await db.run(
-    "DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
-    rowId,
-    projectId,
-    tableId,
-  );
-  const deleted = (result.changes ?? 0) > 0;
-  if (deleted) {
-    await executeHookPlugins(projectId, tableId, "afterDelete", {
-      data: existing.data,
+  const relations = await listRelations(projectId);
+  if (relations.length === 0) {
+    const db = await getDb();
+    const result = await db.run(
+      "DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
       rowId,
+      projectId,
       tableId,
-    });
-    emitSideEffects(projectId, tableId, "delete", rowId, existing.data);
+    );
+    const deleted = (result.changes ?? 0) > 0;
+    if (deleted) {
+      await executeHookPlugins(projectId, tableId, "afterDelete", {
+        data: existing.data,
+        rowId,
+        tableId,
+      });
+      emitSideEffects(projectId, tableId, "delete", rowId, existing.data);
+    }
+    return { ok: true as const, deleted };
   }
-  return { ok: true as const, deleted };
+
+  const ctx = await loadFkDeleteContext(projectId);
+  const plan = planOnDelete({
+    tableId,
+    row: { id: existing.id, data: existing.data },
+    relations: ctx.relations,
+    rowsByTable: ctx.rowsByTable,
+    columnsByTable: ctx.columnsByTable,
+  });
+  if (!plan.ok) return { ok: false as const, error: plan.error, conflict: true as const };
+
+  const snapshot = new Map<string, Record<string, unknown>>();
+  for (const [tid, rows] of ctx.rowsByTable) {
+    for (const r of rows) snapshot.set(`${tid}:${r.id}`, r.data);
+  }
+
+  await applyFkDeletePlan(projectId, plan, snapshot);
+  await executeHookPlugins(projectId, tableId, "afterDelete", {
+    data: existing.data,
+    rowId,
+    tableId,
+  });
+  return { ok: true as const, deleted: true as const };
 };
 
 export const bulkInsertRows = async (
@@ -688,6 +873,7 @@ export const bulkInsertRows = async (
   }
 
   const columns = await listColumns(projectId, tableId);
+  const fkColumnIds = await fkColumnIdsForTable(projectId, tableId);
   const existingRows = await loadAllRows(projectId, tableId);
   const inserted: Array<{ index: number; id: string }> = [];
   const failed: Array<{ index: number; error: string; errors: ValidationError[] }> = [];
@@ -708,9 +894,10 @@ export const bulkInsertRows = async (
       if (!continueOnError) break;
       continue;
     }
-    const payload = (before.data && typeof before.data === "object"
+    let payload = (before.data && typeof before.data === "object"
       ? (before.data as Record<string, unknown>)
       : raw);
+    payload = applyGeneratedColumnDefaults(payload, columns, fkColumnIds, "create");
 
     const validated = await executeHookPlugins(projectId, tableId, "validate", {
       data: payload,

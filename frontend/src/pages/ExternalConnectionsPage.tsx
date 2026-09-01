@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "@/lib/api";
 import { useT } from "@/i18n/useT";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import { toastApiError } from "@/lib/apiError";
 import { toast } from "sonner";
 import type { ExternalConnection } from "@dbcreate/client";
@@ -137,6 +138,7 @@ function ConnectionDialog({
 export function ExternalConnectionsPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const t = useT();
+  const ask = useAskConfirm();
   const api = useApi();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -144,6 +146,7 @@ export function ExternalConnectionsPage() {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [introspectingId, setIntrospectingId] = useState<string | null>(null);
   const [importingId, setImportingId] = useState<string | null>(null);
+  const [selectedOverride, setSelectedOverride] = useState<string[] | null>(null);
 
   const { data: connections, isLoading } = useQuery({
     queryKey: ["external", projectId],
@@ -165,6 +168,9 @@ export function ExternalConnectionsPage() {
     queryFn: () => api.external.introspect(projectId!, introspectingId!),
     enabled: !!projectId && !!introspectingId,
   });
+
+  const selectedTables =
+    selectedOverride ?? introspectData?.map((tbl) => tbl.name) ?? [];
 
   return (
     <div className="flex h-full flex-col p-6">
@@ -215,7 +221,10 @@ export function ExternalConnectionsPage() {
                     >
                       {testingId === conn.id ? t("external.testing") : <Wifi className="h-4 w-4" />}
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setIntrospectingId(introspectingId === conn.id ? null : conn.id)}>
+                    <Button variant="ghost" size="sm" onClick={() => {
+                      setSelectedOverride(null);
+                      setIntrospectingId(introspectingId === conn.id ? null : conn.id);
+                    }}>
                       <Database className="h-4 w-4" />
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => {
@@ -225,9 +234,11 @@ export function ExternalConnectionsPage() {
                       {t("external.edit")}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => {
-                      if (confirm(t("external.deleteConfirm", { name: conn.name }))) {
-                        deleteMutation.mutate(conn.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("external.deleteConfirm", { name: conn.name }),
+                        onConfirm: () => deleteMutation.mutate(conn.id),
+                      });
                     }}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -242,22 +253,65 @@ export function ExternalConnectionsPage() {
               {introspectingId === conn.id && introspectData && (
                 <CardContent className="border-t pt-3">
                   <h4 className="mb-2 text-sm font-medium">{t("external.introspect.title", { count: introspectData.length })}</h4>
+                  <p className="mb-2 text-xs text-muted-foreground">{t("external.importHint")}</p>
+                  <div className="mb-2 flex gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedOverride(null)}
+                    >
+                      {t("external.selectAll")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedOverride([])}
+                    >
+                      {t("external.selectNone")}
+                    </Button>
+                  </div>
                   <div className="space-y-1">
                     {introspectData.map((tbl) => (
-                      <div key={tbl.name} className="flex items-center justify-between rounded border p-2 text-xs">
-                        <span className="font-medium">{tbl.name}</span>
+                      <label
+                        key={tbl.name}
+                        className="flex items-center justify-between gap-2 rounded border p-2 text-xs"
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4"
+                            checked={selectedTables.includes(tbl.name)}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...selectedTables, tbl.name]
+                                : selectedTables.filter((name) => name !== tbl.name);
+                              setSelectedOverride(next);
+                            }}
+                          />
+                          <span className="font-medium">{tbl.name}</span>
+                        </span>
                         <span className="text-muted-foreground">{tbl.columns.length} kolon</span>
-                      </div>
+                      </label>
                     ))}
                   </div>
                   <Button
                     className="mt-2"
                     size="sm"
-                    disabled={importingId === conn.id}
+                    disabled={importingId === conn.id || selectedTables.length === 0}
                     onClick={async () => {
+                      if (selectedTables.length === 0) {
+                        toast.warning(t("external.importNoneSelected"));
+                        return;
+                      }
                       setImportingId(conn.id);
                       try {
-                        const res = await api.external.importTables(projectId!, conn.id);
+                        const res = await api.external.importTables(
+                          projectId!,
+                          conn.id,
+                          selectedTables,
+                        );
                         if (res.ok) {
                           if (res.rowsImported > 0) {
                             toast.success(t("external.import.success", { tables: res.tablesImported, rows: res.rowsImported }));
@@ -280,7 +334,9 @@ export function ExternalConnectionsPage() {
                     }}
                   >
                     <Import className="mr-1 h-4 w-4" />
-                    {importingId === conn.id ? t("external.importing") : t("external.import")}
+                    {importingId === conn.id
+                      ? t("external.importing")
+                      : t("external.importSelectedCount", { count: selectedTables.length })}
                   </Button>
                 </CardContent>
               )}

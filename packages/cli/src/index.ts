@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command } from "commander";
-import { registerConfigCommand, registerLoginCommand, registerProjectCommands, registerExportCommands, registerSchemaCommands } from "./commands.js";
+import { registerConfigCommand, registerLoginCommand, registerProjectCommands, registerExportCommands, registerSchemaCommands, registerBackupCommands, registerCodegenCommands, registerRestCommands } from "./commands.js";
 
 const program = new Command();
 
@@ -14,6 +14,9 @@ registerLoginCommand(program);
 registerProjectCommands(program);
 registerExportCommands(program);
 registerSchemaCommands(program);
+registerBackupCommands(program);
+registerCodegenCommands(program);
+registerRestCommands(program);
 
 program.parse(process.argv);
 

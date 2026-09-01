@@ -26,6 +26,15 @@ export type TableSchema = {
   columns: ColumnSchema[];
 };
 
+export type RelationSchema = {
+  sourceTableId: string;
+  sourceColumnId: string;
+  targetTableId: string;
+  targetColumnId: string;
+  onDeleteAction: string;
+  onUpdateAction: string;
+};
+
 export type ProjectRuntimeSchema = {
   projectId: string;
   apiProjectId: string;
@@ -33,6 +42,7 @@ export type ProjectRuntimeSchema = {
   basePath: string | null;
   enabled: boolean;
   tables: TableSchema[];
+  relations: RelationSchema[];
 };
 
 export type ActorKind = "user" | "client";

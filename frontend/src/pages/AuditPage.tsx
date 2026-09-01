@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { useApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -76,6 +77,7 @@ export function AuditPage() {
   const api = useApi();
   const user = useAuth((s) => s.user);
   const t = useT();
+  const navigate = useNavigate();
   const formatDate = useFormatDate();
   const formatNumber = useFormatNumber();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
@@ -148,8 +150,16 @@ export function AuditPage() {
   if (!user) {
     return (
       <div className="p-6">
-        <Card className="p-6 text-sm text-muted-foreground">
-          {t("audit.requireAuth")}
+        <Card className="space-y-4 p-6">
+          <p className="text-sm text-muted-foreground">{t("audit.requireAuth")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => navigate("/login")}>
+              {t("audit.requireAuth.login")}
+            </Button>
+            <Button variant="outline" onClick={() => navigate("/register")}>
+              {t("audit.requireAuth.register")}
+            </Button>
+          </div>
         </Card>
       </div>
     );

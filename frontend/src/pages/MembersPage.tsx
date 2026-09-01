@@ -5,6 +5,7 @@ import { Users, UserPlus, Trash2, Shield, Mail, CalendarDays } from "lucide-reac
 import { toast } from "sonner";
 import { useApi } from "@/lib/api";
 import { useT } from "@/i18n/useT";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/store/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,6 +18,7 @@ export function MembersPage() {
   const { projectId = "" } = useParams<{ projectId: string }>();
   const api = useApi();
   const t = useT();
+  const ask = useAskConfirm();
   const qc = useQueryClient();
   const user = useAuth((s) => s.user);
   const [email, setEmail] = useState("");
@@ -83,8 +85,11 @@ export function MembersPage() {
   };
 
   const onRemove = (member: ProjectMember) => {
-    if (!window.confirm(t("members.confirmRemove"))) return;
-    removeMut.mutate(member.id);
+    ask({
+      title: t("common.delete"),
+      description: t("members.confirmRemove"),
+      onConfirm: () => removeMut.mutate(member.id),
+    });
   };
 
   return (
@@ -177,7 +182,7 @@ export function MembersPage() {
                           </span>
                           {member.userId === user?.id && (
                             <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-                              You
+                              {t("members.you")}
                             </span>
                           )}
                         </div>

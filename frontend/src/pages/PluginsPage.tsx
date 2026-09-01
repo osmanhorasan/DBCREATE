@@ -5,6 +5,7 @@ import { Puzzle, Plus, Trash2, Code2 } from "lucide-react";
 import { toast } from "sonner";
 import { useApi } from "@/lib/api";
 import { useT } from "@/i18n/useT";
+import { useAskConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,7 @@ const HOOK_LABELS = {
 export function PluginsPage() {
   const { projectId = "" } = useParams<{ projectId: string }>();
   const t = useT();
+  const ask = useAskConfirm();
   const api = useApi();
   const qc = useQueryClient();
 
@@ -171,9 +173,11 @@ export function PluginsPage() {
                       {t("common.edit")}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => {
-                      if (window.confirm(t("plugins.confirmDelete"))) {
-                        deleteMut.mutate(plugin.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("plugins.confirmDelete"),
+                        onConfirm: () => deleteMut.mutate(plugin.id),
+                      });
                     }}>
                       <Trash2 className="h-4 w-4" />
                     </Button>

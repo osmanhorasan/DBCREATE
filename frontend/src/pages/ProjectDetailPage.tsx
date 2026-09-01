@@ -1,10 +1,12 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { useApi } from "@/lib/api";
 import { toastApiError } from "@/lib/apiError";
+import { isFirstHourRowsDone } from "@/lib/firstHour";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog, useAskConfirm } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -61,6 +63,7 @@ const COLUMN_TYPES: CanonicalType[] = [
   "date",
   "datetime",
   "json",
+  "media",
 ];
 
 export function ProjectDetailPage() {
@@ -77,6 +80,7 @@ export function ProjectDetailPage() {
   const [userTemplatesOpen, setUserTemplatesOpen] = useState(false);
   const [openAddColOnce, setOpenAddColOnce] = useState(false);
   const [advancedNavOpen, setAdvancedNavOpen] = useState(false);
+  const [pendingDeleteTable, setPendingDeleteTable] = useState<Table | null>(null);
   const [firstHourDismissed, setFirstHourDismissed] = useState(
     () =>
       typeof localStorage !== "undefined" &&
@@ -118,12 +122,20 @@ export function ProjectDetailPage() {
     enabled: !!projectId,
   });
 
-  const rowsVisited =
-    typeof localStorage !== "undefined" &&
-    localStorage.getItem(`dbcreate.firstHour.rows.${projectId}`) === "1";
+  const adminQ = useQuery({
+    queryKey: ["adminPanel", projectId, "config"],
+    queryFn: () => api.adminPanel.get(projectId),
+    enabled: !!projectId,
+  });
+
+  const rowsVisited = isFirstHourRowsDone(projectId);
 
   const firstHourSteps = [
-    { id: "table", done: (tablesQ.data?.length ?? 0) > 0, labelKey: "projectDetail.firstHour.table" as const },
+    {
+      id: "table",
+      done: (tablesQ.data?.length ?? 0) > 0,
+      labelKey: "projectDetail.firstHour.table" as const,
+    },
     {
       id: "column",
       done: (columnsQ.data?.length ?? 0) > 0,
@@ -242,7 +254,14 @@ export function ProjectDetailPage() {
             </Link>
             <Link to={`/projects/${projectId}/admin-panel`} className={navLinkClass}>
               <LayoutDashboard className="h-3.5 w-3.5" />
-              {t("adminPanel.nav")}
+              <span className="flex-1">{t("adminPanel.nav")}</span>
+              {adminQ.data && (
+                <span className="text-[10px] text-muted-foreground">
+                  {adminQ.data.enabled
+                    ? t("adminPanel.status.enabled")
+                    : t("adminPanel.status.disabled")}
+                </span>
+              )}
             </Link>
           </div>
           <div>
@@ -367,9 +386,7 @@ export function ProjectDetailPage() {
                 role="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (confirm(t("projectDetail.deleteTableConfirm", { name: tbl.name }))) {
-                    deleteTable.mutate(tbl.id);
-                  }
+                  setPendingDeleteTable(tbl);
                 }}
                 className="rounded p-1 opacity-0 transition group-hover:opacity-100 hover:bg-destructive/20"
               >
@@ -390,20 +407,56 @@ export function ProjectDetailPage() {
               </Button>
             </div>
             <ul className="space-y-1.5">
-              {firstHourSteps.map((step) => (
-                <li key={step.id} className="flex items-center gap-2 text-sm">
-                  <Check
-                    className={
-                      step.done
-                        ? "h-3.5 w-3.5 text-primary"
-                        : "h-3.5 w-3.5 text-muted-foreground/40"
-                    }
-                  />
+              {firstHourSteps.map((step) => {
+                const label = (
                   <span className={step.done ? "text-muted-foreground line-through" : ""}>
                     {t(step.labelKey)}
                   </span>
-                </li>
-              ))}
+                );
+                let action: ReactNode = label;
+                if (!step.done) {
+                  if (step.id === "table") {
+                    action = (
+                      <button type="button" className="text-left hover:underline" onClick={() => setCreateTblOpen(true)}>
+                        {label}
+                      </button>
+                    );
+                  } else if (step.id === "column" && resolvedTableId) {
+                    action = (
+                      <button type="button" className="text-left hover:underline" onClick={() => setOpenAddColOnce(true)}>
+                        {label}
+                      </button>
+                    );
+                  } else if (step.id === "rows" && resolvedTableId) {
+                    action = (
+                      <Link
+                        to={`/projects/${projectId}/tables/${resolvedTableId}/rows`}
+                        className="hover:underline"
+                      >
+                        {label}
+                      </Link>
+                    );
+                  } else if (step.id === "rest") {
+                    action = (
+                      <Link to={`/projects/${projectId}/rest-api`} className="hover:underline">
+                        {label}
+                      </Link>
+                    );
+                  }
+                }
+                return (
+                  <li key={step.id} className="flex items-center gap-2 text-sm">
+                    <Check
+                      className={
+                        step.done
+                          ? "h-3.5 w-3.5 text-primary"
+                          : "h-3.5 w-3.5 text-muted-foreground/40"
+                      }
+                    />
+                    {action}
+                  </li>
+                );
+              })}
             </ul>
           </Card>
         )}
@@ -498,6 +551,23 @@ export function ProjectDetailPage() {
           setActiveTableId(tableId);
         }}
       />
+
+      <ConfirmDialog
+        open={!!pendingDeleteTable}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteTable(null);
+        }}
+        title={t("projectDetail.tablesHeading")}
+        description={
+          pendingDeleteTable
+            ? t("projectDetail.deleteTableConfirm", { name: pendingDeleteTable.name })
+            : undefined
+        }
+        onConfirm={() => {
+          if (pendingDeleteTable) deleteTable.mutate(pendingDeleteTable.id);
+          setPendingDeleteTable(null);
+        }}
+      />
     </div>
   );
 }
@@ -514,6 +584,7 @@ function ApplyUserTemplateDialog({
   onApplied: (tableId: string) => void;
 }) {
   const t = useT();
+  const ask = useAskConfirm();
   const api = useApi();
   const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -627,15 +698,13 @@ function ApplyUserTemplateDialog({
                   <button
                     type="button"
                     onClick={() => {
-                      if (
-                        confirm(
-                          t("projectDetail.userTemplates.deleteConfirm", {
-                            name: tpl.name,
-                          }),
-                        )
-                      ) {
-                        deleteMut.mutate(tpl.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("projectDetail.userTemplates.deleteConfirm", {
+                          name: tpl.name,
+                        }),
+                        onConfirm: () => deleteMut.mutate(tpl.id),
+                      });
                     }}
                     className="rounded p-1 opacity-0 transition group-hover:opacity-100 hover:bg-destructive/20"
                     title={t("common.delete")}
@@ -697,6 +766,7 @@ function TableEditor({
   const api = useApi();
   const qc = useQueryClient();
   const t = useT();
+  const ask = useAskConfirm();
   const [addColOpen, setAddColOpen] = useState(false);
   const [addIndexOpen, setAddIndexOpen] = useState(false);
   const [editingColumn, setEditingColumn] = useState<Column | null>(null);
@@ -1002,9 +1072,13 @@ function TableEditor({
                     variant="ghost"
                     size="icon"
                     onClick={() => {
-                      if (confirm(t("projectDetail.columns.deleteConfirm", { name: c.name }))) {
-                        delCol.mutate(c.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("projectDetail.columns.deleteConfirm", {
+                          name: c.name,
+                        }),
+                        onConfirm: () => delCol.mutate(c.id),
+                      });
                     }}
                     title={t("common.delete")}
                   >
@@ -1064,9 +1138,13 @@ function TableEditor({
                     variant="ghost"
                     size="icon"
                     onClick={() => {
-                      if (confirm(t("projectDetail.indexes.deleteConfirm", { name: idx.name }))) {
-                        delIndex.mutate(idx.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("projectDetail.indexes.deleteConfirm", {
+                          name: idx.name,
+                        }),
+                        onConfirm: () => delIndex.mutate(idx.id),
+                      });
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -1452,6 +1530,7 @@ function EditColumnDialog({
   tableId: string;
 }) {
   const t = useT();
+  const ask = useAskConfirm();
   const api = useApi();
   const qc = useQueryClient();
   const [form, setForm] = useState({
@@ -1622,9 +1701,11 @@ function EditColumnDialog({
                     className="h-6 w-6"
                     disabled={deleteValidation.isPending}
                     onClick={() => {
-                      if (confirm(t("projectDetail.validation.deleteConfirm"))) {
-                        deleteValidation.mutate(v.id);
-                      }
+                      ask({
+                        title: t("common.delete"),
+                        description: t("projectDetail.validation.deleteConfirm"),
+                        onConfirm: () => deleteValidation.mutate(v.id),
+                      });
                     }}
                   >
                     <Trash2 className="h-3 w-3" />

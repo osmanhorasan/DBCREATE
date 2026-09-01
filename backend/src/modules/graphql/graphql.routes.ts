@@ -1,3 +1,4 @@
+/** Experimental: no Studio UI. REST is the supported public surface. */
 import { Router } from "express";
 import { z } from "zod";
 import { executeGraphQL } from "./graphql.service";

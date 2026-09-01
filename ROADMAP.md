@@ -110,7 +110,7 @@ DBCreate projelerinden yönetilebilir REST API üretme/sunma sistemi. Studio yö
 - [x] **Studio backend yönetim modülü** (`backend/src/modules/apiRuntime/`): runtime config + client tokenları + kullanıcılar + roller + izinler + audit + OpenAPI/codegen endpoint'leri.
 - [x] **Shared runtime core** (`packages/runtime-core/`): types, validation, permission, query parser ve OpenAPI generator (CRUD/auth/codegen tarafından paylaşılır).
 - [x] **`api-runtime` uygulaması**: ayrı port (default 3100), public `/p/:slug/:table` CRUD + `/p/:slug/auth/login,refresh` + `/p/:slug/me` + JWT + API client token + audit middleware.
-- [x] **Runtime OpenAPI generator**: proje şemasından runtime spec; Studio panelinden (`GET /api/projects/:projectId/rest-api/openapi.json`) ve public `/openapi/:slug.json` üzerinden erişilir.
+- [x] **Runtime OpenAPI generator**: proje şemasından runtime spec; Studio panelinden (`GET /api/projects/:projectId/rest-api/openapi.json`) ve public `/openapi/:slug.json` üzerinden erişilir. Swagger UI `GET /docs/:slug`, Postman v2.1 `GET /postman/:slug.json` ve Studio `GET /api/projects/:projectId/rest-api/postman.json`.
 - [x] **SDK + Frontend yönetim paneli**: SDK `restApi` namespace; yeni rota `/projects/:projectId/rest-api` ve `ProjectDetailPage` sol nav linki; durum/clients/users/roller/permissions/endpoint'ler/audit kartları.
 - [x] **Testler**: management endpoint'leri (`backend/tests/api-runtime-management.test.ts` 9/9), runtime CRUD + auth + permission akışı (`api-runtime/tests/runtime-crud.test.ts` 4/4), OpenAPI ve codegen scaffold testleri.
 
@@ -159,7 +159,8 @@ DBCreate projelerinden yönetilebilir Admin Panel üretme/sunma sistemi. REST AP
 
 ## 9. Uzun vade
 
-- [ ] **Masaüstü paketi** (Tauri tercih) — tek tıkla kurulan offline app.
+- [ ] ~~**Masaüstü paketi (Tauri)**~~ — **yok.** Ürün lokal/self-host tarayıcı; Tauri bu yol haritasında kapalı.
+- [ ] **GraphQL Studio UI** — backend `POST /api/projects/:id/graphql` deneysel; Studio yüzeyi yok. REST öncelikli.
 - [x] **Multi-user collaboration**: aynı projede birden fazla kullanıcı + rol (RBAC).
   - Mevcut `project_members` tablosu + `requireProjectRole` middleware tüm route'lara bağlandı.
   - SDK: `ProjectMember`, `ProjectRole` tipleri + `client.members` namespace (list/get/add/updateRole/remove).
@@ -171,6 +172,14 @@ DBCreate projelerinden yönetilebilir Admin Panel üretme/sunma sistemi. REST AP
   - Bulk operations webhook/WS desteği: `bulkInsertRows` ve `bulkDeleteRows` artık afterInsert/afterDelete plugin'leri + webhook + broadcast çalıştırır.
   - SDK: `Plugin`, `PluginHook` tipleri + `client.plugins` namespace (list/get/create/update/delete).
   - Frontend: `PluginsPage` — CRUD dialog, hook seçimi, aktif/pasif toggle, sıralama, kod editörü. Sidebar link.
+
+---
+
+## 10. 2.0 — gerçek SQL tabloları (ayrı plan, bu sürümde yok)
+
+Studio satırları hâlâ `rows_meta.data_json`; `api-runtime` de JSON okur. Codegen ZIP gerçek tablolar üretir — iki dünya. 2.0 hedefi: publish’te `CREATE TABLE` + satır kopyası, runtime’ın SQL’e geçmesi. Uygulama planı: [docs/plan-2.0-real-tables.md](docs/plan-2.0-real-tables.md).
+
+Tauri, çok kiracılı SaaS, kanban/takvim/AI: yok.
 
 ---
 

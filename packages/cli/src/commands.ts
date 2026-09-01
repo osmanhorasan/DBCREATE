@@ -185,3 +185,99 @@ export const registerSchemaCommands = (program: Command): void => {
       }
     });
 };
+
+const fail = (err: unknown, fallback: string): never => {
+  const msg = err instanceof Error ? err.message : fallback;
+  console.error(msg);
+  process.exit(1);
+};
+
+export const registerBackupCommands = (program: Command): void => {
+  const backup = program.command("backup").description("Project backup and restore");
+
+  backup
+    .command("export <projectId>")
+    .description("Export a project backup as JSON")
+    .option("-o, --output <file>", "Write to file instead of stdout")
+    .action(async (projectId: string, opts: { output?: string }) => {
+      const config = loadConfig();
+      const client = createClient(config);
+      await requireAuth(client);
+      try {
+        const payload = await client.backup.export(projectId);
+        const json = JSON.stringify(payload, null, 2);
+        if (opts.output) {
+          const { writeFileSync } = await import("node:fs");
+          writeFileSync(opts.output, json, "utf-8");
+          console.log(`Written to ${opts.output}`);
+        } else {
+          console.log(json);
+        }
+      } catch (err: unknown) {
+        fail(err, "Backup export failed");
+      }
+    });
+
+  backup
+    .command("restore <file>")
+    .description("Restore a project from a backup JSON file")
+    .option("--name <name>", "Name for the restored project")
+    .action(async (file: string, opts: { name?: string }) => {
+      const config = loadConfig();
+      const client = createClient(config);
+      await requireAuth(client);
+      try {
+        const { readFileSync } = await import("node:fs");
+        const payload = JSON.parse(readFileSync(file, "utf-8")) as unknown;
+        const result = await client.backup.restore(payload, opts.name);
+        console.log(
+          `Restored project: ${result.projectId}  ${result.name}  (${result.tableCount} tables)`,
+        );
+      } catch (err: unknown) {
+        fail(err, "Backup restore failed");
+      }
+    });
+};
+
+export const registerCodegenCommands = (program: Command): void => {
+  const codegen = program.command("codegen").description("Download generated project ZIP");
+
+  codegen
+    .command("zip <projectId>")
+    .description("Download REST API codegen ZIP (node-express)")
+    .option("-o, --output <file>", "Output path (default: <projectId>-api.zip)")
+    .action(async (projectId: string, opts: { output?: string }) => {
+      const config = loadConfig();
+      const client = createClient(config);
+      await requireAuth(client);
+      try {
+        const blob = await client.restApi.codegen.downloadZip(projectId);
+        const out = opts.output ?? `${projectId}-api.zip`;
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(out, Buffer.from(await blob.arrayBuffer()));
+        console.log(`Written to ${out}`);
+      } catch (err: unknown) {
+        fail(err, "Codegen ZIP download failed");
+      }
+    });
+};
+
+export const registerRestCommands = (program: Command): void => {
+  const rest = program.command("rest").description("Manage project REST API runtime");
+
+  rest
+    .command("enable <projectId>")
+    .description("Enable the REST API for a project")
+    .action(async (projectId: string) => {
+      const config = loadConfig();
+      const client = createClient(config);
+      await requireAuth(client);
+      try {
+        await client.restApi.get(projectId);
+        const updated = await client.restApi.update(projectId, { enabled: true });
+        console.log(`REST API enabled: ${updated.slug}  (enabled=${updated.enabled})`);
+      } catch (err: unknown) {
+        fail(err, "REST enable failed");
+      }
+    });
+};

@@ -9,4 +9,5 @@ export const POSTGRES_TYPES = {
   datetime: "TIMESTAMP",
   json: "JSONB",
   uuid: "UUID",
+  media: "TEXT",
 };

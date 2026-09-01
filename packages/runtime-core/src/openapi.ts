@@ -20,6 +20,11 @@ const columnToSchema = (column: ColumnSchema): Schema => {
         return { type: "string", format: "date-time" };
       case "uuid":
         return { type: "string", format: "uuid" };
+      case "media":
+        return {
+          type: "string",
+          description: "media://{fileId} or http(s) URL",
+        };
       default:
         return { type: "string" };
     }
@@ -324,6 +329,77 @@ export const buildRuntimeOpenApi = (
       },
     };
   }
+
+  paths["/files"] = {
+    post: {
+      tags: ["Files"],
+      summary: "Dosya yukle",
+      security: [{ bearerAuth: [] }, { apiToken: [] }],
+      requestBody: {
+        required: true,
+        content: {
+          "multipart/form-data": {
+            schema: {
+              type: "object",
+              required: ["file"],
+              properties: {
+                file: { type: "string", format: "binary" },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        "201": {
+          description: "Yuklendi",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  ok: { type: "boolean", const: true },
+                  data: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      originalName: { type: "string" },
+                      mime: { type: "string" },
+                      size: { type: "integer" },
+                      url: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "400": errorResponse("Validation hatasi"),
+        "401": errorResponse("Yetkisiz"),
+      },
+    },
+  };
+  paths["/files/{fileId}"] = {
+    get: {
+      tags: ["Files"],
+      summary: "Dosyayi indir",
+      security: [{ bearerAuth: [] }, { apiToken: [] }],
+      parameters: [
+        { name: "fileId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+      ],
+      responses: {
+        "200": {
+          description: "Dosya icerigi",
+          content: {
+            "application/octet-stream": {
+              schema: { type: "string", format: "binary" },
+            },
+          },
+        },
+        "401": errorResponse("Yetkisiz"),
+        "404": errorResponse("Dosya bulunamadi"),
+      },
+    },
+  };
 
   const server = options.serverUrl ?? `/p/${project.slug}`;
   return {

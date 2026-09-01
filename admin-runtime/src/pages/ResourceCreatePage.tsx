@@ -1,13 +1,17 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useQuery, useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { buildResourceFields } from "@dbcreate/admin-core";
-import { fetchManifest } from "../lib/studioClient";
-import { createRow, listRows, RuntimeError } from "../lib/runtimeClient";
-import { Shell } from "../components/Shell";
-import { RequireAuth } from "../components/RequireAuth";
-import { FieldInput } from "../components/FieldInput";
-import { toast } from "../lib/toast";
+import { fetchManifest } from "@/lib/studioClient";
+import { createRow, RuntimeError } from "@/lib/runtimeClient";
+import { useRelationOptions } from "@/lib/useRelationOptions";
+import { Shell } from "@/components/Shell";
+import { RequireAuth } from "@/components/RequireAuth";
+import { FieldInput } from "@/components/FieldInput";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { toast } from "@/lib/toast";
 
 const ResourceCreateInner = () => {
   const { slug = "", tableName = "" } = useParams<{
@@ -25,9 +29,7 @@ const ResourceCreateInner = () => {
     enabled: Boolean(slug),
   });
 
-  const resource = manifestQ.data?.resources.find(
-    (r) => r.tableName === tableName,
-  );
+  const resource = manifestQ.data?.resources.find((r) => r.tableName === tableName);
 
   const fields = useMemo(() => {
     if (!resource) return [];
@@ -39,56 +41,24 @@ const ResourceCreateInner = () => {
     );
   }, [resource, manifestQ.data?.relations]);
 
-  const formFields = fields.filter((f) => f.visibleInForm);
-
-  const relationOptionsQueries = useQueries({
-    queries: formFields
-      .filter((f) => f.inputType === "relation" && f.relation)
-      .map((f) => {
-        const targetResource = manifestQ.data?.resources.find(
-          (r) => r.tableId === f.relation!.toTableId,
-        );
-        const targetTableName = targetResource?.tableName ?? "";
-        return {
-          queryKey: ["relation-options", slug, targetTableName],
-          enabled: Boolean(slug && targetTableName),
-          queryFn: () => listRows(slug, targetTableName, { limit: 200 }),
-        };
-      }),
+  const formFields = fields.filter((f) => {
+    if (!f.visibleInForm || f.autoFilledOnCreate || f.isPrimary) return false;
+    const name = f.columnName;
+    if (
+      name === "id" ||
+      name === "created_at" ||
+      name === "updated_at" ||
+      name === "createdAt" ||
+      name === "updatedAt"
+    ) {
+      return false;
+    }
+    return true;
   });
 
-  const optionsByColumnId = useMemo(() => {
-    const map = new Map<string, { value: string; label: string }[]>();
-    let idx = 0;
-    for (const f of formFields) {
-      if (f.inputType !== "relation" || !f.relation) continue;
-      const q = relationOptionsQueries[idx];
-      idx += 1;
-      if (!q?.data) continue;
-      const targetResource = manifestQ.data?.resources.find(
-        (r) => r.tableId === f.relation!.toTableId,
-      );
-      const targetCol = targetResource?.columns.find(
-        (c) => c.id === f.relation!.toColumnId,
-      );
-      const labelCol = targetResource?.columns.find(
-        (c) =>
-          !c.isPrimary && (c.type === "string" || c.name === "name" || c.name === "title"),
-      );
-      const rows = (q.data.data ?? []) as Record<string, unknown>[];
-      map.set(
-        f.columnId,
-        rows.map((item) => ({
-          value: String(item[targetCol?.name ?? "id"] ?? ""),
-          label: String(item[labelCol?.name ?? targetCol?.name ?? "id"] ?? ""),
-        })),
-      );
-    }
-    return map;
-  }, [formFields, relationOptionsQueries, manifestQ.data]);
+  const optionsByColumnId = useRelationOptions(slug, formFields, manifestQ.data);
 
-  if (!resource)
-    return <div className="text-sm text-slate-600">Kaynak bulunamadi.</div>;
+  if (!resource) return <p className="text-sm text-muted-foreground">Kaynak bulunamadı.</p>;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -102,11 +72,10 @@ const ResourceCreateInner = () => {
         data[f.columnName] = v;
       }
       await createRow(slug, tableName, data);
-      toast.success("Kayit olusturuldu");
+      toast.success("Kayıt oluşturuldu");
       navigate(`/a/${slug}/resources/${tableName}`);
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Kaydedilemedi.";
+      const message = err instanceof Error ? err.message : "Kaydedilemedi.";
       setError(message);
       if (!(err instanceof RuntimeError) || (err.status !== 401 && err.status !== 403)) {
         toast.error("Kaydedilemedi", message);
@@ -117,53 +86,46 @@ const ResourceCreateInner = () => {
   };
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4 max-w-2xl">
-      <header>
-        <h1 className="text-2xl font-semibold">Yeni {resource.label}</h1>
-      </header>
-
-      {error && (
-        <div className="text-sm rounded-md bg-red-50 border border-red-200 text-red-700 px-3 py-2">
-          {error}
-        </div>
-      )}
-
-      {formFields.map((f) => (
-        <div key={f.columnId} className="space-y-1">
-          <label className="text-xs font-medium uppercase text-slate-500">
-            {f.label}
-            {f.required && <span className="text-red-600 ml-1">*</span>}
-          </label>
-          <FieldInput
-            field={f}
-            value={values[f.columnName]}
-            onChange={(v) =>
-              setValues((prev) => ({ ...prev, [f.columnName]: v }))
-            }
-            options={optionsByColumnId.get(f.columnId)}
-          />
-          {f.helpText && (
-            <p className="text-xs text-slate-500">{f.helpText}</p>
+    <form onSubmit={onSubmit} className="max-w-2xl">
+      <Card>
+        <CardHeader>
+          <CardTitle>Yeni {resource.label}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {error && (
+            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </div>
           )}
-        </div>
-      ))}
-
-      <div className="flex gap-3 pt-2">
-        <button
-          type="submit"
-          disabled={submitting}
-          className="rounded-md bg-slate-900 text-white text-sm px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
-        >
-          {submitting ? "Kaydediliyor…" : "Kaydet"}
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate(`/a/${slug}/resources/${tableName}`)}
-          className="rounded-md border border-slate-300 text-sm px-3 py-1.5 hover:bg-slate-50"
-        >
-          Vazgec
-        </button>
-      </div>
+          {formFields.map((f) => (
+            <div key={f.columnId} className="space-y-2">
+              <Label>
+                {f.label}
+                {f.required && <span className="ml-1 text-destructive">*</span>}
+              </Label>
+              <FieldInput
+                field={f}
+                value={values[f.columnName]}
+                onChange={(v) => setValues((prev) => ({ ...prev, [f.columnName]: v }))}
+                options={optionsByColumnId.get(f.columnId)}
+              />
+              {f.helpText && <p className="text-xs text-muted-foreground">{f.helpText}</p>}
+            </div>
+          ))}
+        </CardContent>
+        <CardFooter className="gap-2">
+          <Button type="submit" disabled={submitting}>
+            {submitting ? "Kaydediliyor…" : "Kaydet"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(`/a/${slug}/resources/${tableName}`)}
+          >
+            Vazgeç
+          </Button>
+        </CardFooter>
+      </Card>
     </form>
   );
 };

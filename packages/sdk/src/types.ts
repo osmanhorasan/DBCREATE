@@ -66,6 +66,16 @@ export type Row = {
   updatedAt: string;
 };
 
+export type FileRecord = {
+  id: string;
+  projectId: string;
+  originalName: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+  url: string;
+};
+
 export type ListMeta = {
   total: number | null;
   limit: number;
@@ -315,7 +325,8 @@ export type CanonicalType =
   | "bool"
   | "date"
   | "datetime"
-  | "json";
+  | "json"
+  | "media";
 
 export type Dialect = "mysql" | "postgres" | "sqlite";
 
@@ -463,7 +474,8 @@ export type AdminFieldOverrideInputType =
   | "json"
   | "password"
   | "email"
-  | "url";
+  | "url"
+  | "media";
 
 export type AdminPanelCodegenStack = "react-vite";
 
@@ -571,6 +583,11 @@ export type Webhook = {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+  lastError: string | null;
+  lastStatusCode: number | null;
+  lastAttemptAt: string | null;
+  failedDeliveries: number;
+  deliveryCount: number;
 };
 
 export type WebhookLog = {

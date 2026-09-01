@@ -31,6 +31,7 @@
     "start:web": "node e2e/serve-static.mjs",
     "start:all": "concurrently --prefix \"[{name}]\" --names \"api,runtime,admin,web\" --prefix-colors \"green,yellow,white,magenta\" \"npm start\" \"npm run start:runtime\" \"npm run start:admin\" \"npm run start:web\"",
     "backup": "node scripts/backup-sqlite.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "clean": "rimraf backend/dist frontend/dist packages/sdk/dist packages/runtime-core/dist packages/admin-core/dist api-runtime/dist admin-runtime/dist"
   },
   "devDependencies": {
