@@ -1,10 +1,9 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_API_KEY, E2E_API_PORT } from "./constants";
 
-/** Playwright resolves webServer.cwd against this config file, not process.cwd(). */
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** `npm run test:e2e` runs from the repo root; webServer.cwd must be absolute. */
+const rootDir = process.cwd();
 
 export default defineConfig({
   testDir: "./tests",
