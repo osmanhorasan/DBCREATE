@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { FileIcon, ImageIcon, Loader2, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isImageMime, looksLikeImageUrl, parseMediaRef } from "@/lib/media";
@@ -16,16 +16,12 @@ type Props = {
 };
 
 const useObjectUrl = (blob: Blob | null): string | null => {
-  const [url, setUrl] = useState<string | null>(null);
+  const url = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob]);
   useEffect(() => {
-    if (!blob) {
-      setUrl(null);
-      return;
-    }
-    const next = URL.createObjectURL(blob);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [blob]);
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [url]);
   return url;
 };
 
@@ -44,25 +40,26 @@ export function MediaField({
   const [urlDraft, setUrlDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [blob, setBlob] = useState<Blob | null>(null);
   const parsed = parseMediaRef(value);
+  const localFileId = parsed?.kind === "local" ? parsed.fileId : "";
+  const [cached, setCached] = useState<{ fileId: string; blob: Blob } | null>(null);
+  const blob = cached && cached.fileId === localFileId ? cached.blob : null;
   const objectUrl = useObjectUrl(blob);
 
   useEffect(() => {
+    if (!localFileId) return;
     let cancelled = false;
-    setBlob(null);
-    if (!parsed || parsed.kind !== "local") return;
-    void onFetchBlob(parsed.fileId)
+    void onFetchBlob(localFileId)
       .then((next) => {
-        if (!cancelled) setBlob(next);
+        if (!cancelled) setCached({ fileId: localFileId, blob: next });
       })
       .catch(() => {
-        if (!cancelled) setBlob(null);
+        /* keep previous cache; derived blob is null when ids mismatch */
       });
     return () => {
       cancelled = true;
     };
-  }, [parsed?.kind, parsed && parsed.kind === "local" ? parsed.fileId : "", onFetchBlob]);
+  }, [localFileId, onFetchBlob]);
 
   const isImage =
     (parsed?.kind === "url" && looksLikeImageUrl(parsed.url)) ||

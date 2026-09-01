@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import path, { basename, join } from "node:path";
 import sqlite3 from "sqlite3";
@@ -9,7 +10,9 @@ import { dbQueryDuration, dbQueriesTotal } from "../modules/metrics/metrics.serv
 
 let db: Database | null = null;
 
-const MIGRATIONS_DIR = path.join(__dirname, "migrations");
+const compiledMigrations = path.join(__dirname, "migrations");
+const sourceMigrations = path.join(__dirname, "..", "..", "src", "db", "migrations");
+const MIGRATIONS_DIR = existsSync(compiledMigrations) ? compiledMigrations : sourceMigrations;
 
 const instrumentDb = (database: Database): Database => {
   const measure = <A extends unknown[], R>(operation: string, fn: (...args: A) => R): ((...args: A) => R) => {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "../../db/sqlite";
+import { loadAllRows } from "../data/data.service";
 
 type BackupTable = {
   id: string;
@@ -80,11 +81,7 @@ export const buildBackup = async (projectId: string, scope: string | null): Prom
       projectId,
       table.id,
     );
-    const rows = await db.all<{ data_json: string }[]>(
-      "SELECT data_json FROM rows_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC",
-      projectId,
-      table.id,
-    );
+    const rowRecords = await loadAllRows(projectId, table.id);
 
     out.push({
       id: table.id,
@@ -107,7 +104,7 @@ export const buildBackup = async (projectId: string, scope: string | null): Prom
         columnIds: JSON.parse(idx.column_ids_json) as string[],
         isUnique: Boolean(idx.is_unique),
       })),
-      rows: rows.map((r) => JSON.parse(r.data_json) as Record<string, unknown>),
+      rows: rowRecords.map((r) => r.data),
     });
   }
 

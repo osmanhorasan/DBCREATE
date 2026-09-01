@@ -68,6 +68,7 @@ describe("REST API runtime management endpoints", () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.data.enabled).toBe(true);
+    expect(res.body.data.published).toBe(true);
     expect(res.body.data.description).toBe("Test runtime");
   });
 

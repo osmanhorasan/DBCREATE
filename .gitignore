@@ -20,11 +20,16 @@ backend/.env.*
 tmp/
 backend/data/
 backend/tmp/
+api-runtime/data/
+admin-runtime/data/
 backups/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
 *.db.gz
+pnpm-lock.yaml
 
 # Logs
 logs/

@@ -12,6 +12,8 @@ type ApiProjectRow = {
   slug: string;
   enabled: number;
   base_path: string | null;
+  published: number | null;
+  published_slug: string | null;
 };
 
 type TableRow = { id: string; project_id: string; name: string };
@@ -32,7 +34,7 @@ export const getRuntimeSchemaForProject = async (
 ): Promise<ProjectRuntimeSchema | null> => {
   const db = await getDb();
   const api = await db.get<ApiProjectRow>(
-    `SELECT id, project_id, slug, enabled, base_path
+    `SELECT id, project_id, slug, enabled, base_path, published, published_slug
        FROM api_projects WHERE project_id = ?`,
     projectId,
   );
@@ -94,12 +96,15 @@ export const getRuntimeSchemaForProject = async (
     onUpdateAction: r.on_update_action,
   }));
 
+  const published = Boolean(api.published);
   return {
     projectId: api.project_id,
     apiProjectId: api.id,
     slug: api.slug,
     basePath: api.base_path,
     enabled: Boolean(api.enabled),
+    published,
+    publishedSlug: published ? (api.published_slug ?? api.slug) : null,
     tables: tableSchemas,
     relations,
   };

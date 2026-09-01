@@ -11,7 +11,15 @@ import {
   relationsToPlanInput,
   type ColumnSchema,
   type DeletePlan,
+  type TableSchema,
+  deletePhysicalRow,
+  getPhysicalRow,
+  insertPhysicalRow,
+  listAllPhysicalRows,
+  listPhysicalRows,
+  updatePhysicalRow,
 } from "@dbcreate/runtime-core";
+import { liveSlugForProject } from "../publish/publish.service";
 import type {
   FilterGroup,
   FilterOp,
@@ -280,7 +288,122 @@ const paginate = (
   };
 };
 
-const loadAllRows = async (projectId: string, tableId: string): Promise<RowRecord[]> => {
+const asTableSchema = async (
+  projectId: string,
+  tableId: string,
+): Promise<TableSchema | null> => {
+  const table = await getTableById(projectId, tableId);
+  if (!table) return null;
+  const columns = await listColumns(projectId, tableId);
+  return {
+    id: table.id,
+    projectId,
+    name: table.name,
+    columns: columns.map((c) => ({
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      nullable: c.nullable,
+      isPrimary: c.isPrimary,
+      isUnique: c.isUnique,
+      defaultValue: c.defaultValue,
+      sortOrder: c.sortOrder,
+    })),
+  };
+};
+
+const fromSqlRow = (
+  projectId: string,
+  tableId: string,
+  row: { id: string; data: Record<string, unknown>; createdAt: string; updatedAt: string },
+): RowRecord => ({
+  id: row.id,
+  projectId,
+  tableId,
+  data: row.data,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
+});
+
+const persistInsert = async (
+  projectId: string,
+  tableId: string,
+  id: string,
+  payload: Record<string, unknown>,
+  now: string,
+) => {
+  const slug = await liveSlugForProject(projectId);
+  const schema = slug ? await asTableSchema(projectId, tableId) : null;
+  const db = await getDb();
+  if (slug && schema) {
+    await insertPhysicalRow(db, slug, schema, {
+      id,
+      data: payload,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return;
+  }
+  await db.run(
+    "INSERT INTO rows_meta (id, project_id, table_id, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    id,
+    projectId,
+    tableId,
+    JSON.stringify(payload),
+    now,
+    now,
+  );
+};
+
+const persistUpdate = async (
+  projectId: string,
+  tableId: string,
+  rowId: string,
+  payload: Record<string, unknown>,
+  now: string,
+) => {
+  const slug = await liveSlugForProject(projectId);
+  const schema = slug ? await asTableSchema(projectId, tableId) : null;
+  const db = await getDb();
+  if (slug && schema) {
+    await updatePhysicalRow(db, slug, schema, rowId, payload, now);
+    return;
+  }
+  await db.run(
+    "UPDATE rows_meta SET data_json = ?, updated_at = ? WHERE id = ? AND project_id = ? AND table_id = ?",
+    JSON.stringify(payload),
+    now,
+    rowId,
+    projectId,
+    tableId,
+  );
+};
+
+const persistDelete = async (projectId: string, tableId: string, rowId: string) => {
+  const slug = await liveSlugForProject(projectId);
+  const schema = slug ? await asTableSchema(projectId, tableId) : null;
+  const db = await getDb();
+  if (slug && schema) {
+    return deletePhysicalRow(db, slug, schema, rowId);
+  }
+  const result = await db.run(
+    "DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
+    rowId,
+    projectId,
+    tableId,
+  );
+  return (result.changes ?? 0) > 0;
+};
+
+export const loadAllRows = async (projectId: string, tableId: string): Promise<RowRecord[]> => {
+  const slug = await liveSlugForProject(projectId);
+  if (slug) {
+    const schema = await asTableSchema(projectId, tableId);
+    if (!schema) return [];
+    const db = await getDb();
+    const rows = await listAllPhysicalRows(db, slug, schema);
+    return rows.map((r) => fromSqlRow(projectId, tableId, r));
+  }
   const db = await getDb();
   const rows = await db.all<StoredRow[]>(
     "SELECT * FROM rows_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC, id ASC",
@@ -503,6 +626,60 @@ export const listRows = async (
     };
   }
 
+  const slug = await liveSlugForProject(projectId);
+  const schema = slug ? await asTableSchema(projectId, tableId) : null;
+  if (slug && schema && !options.cursor) {
+    const sort: SortSpec = options.sortBy
+      ? [{ field: options.sortBy, dir: options.sortDir === "desc" ? "desc" : "asc" }]
+      : [];
+    const filterGroup =
+      options.filterField && options.filterOp
+        ? {
+            logic: "and" as const,
+            conditions: [
+              {
+                field: options.filterField,
+                op: options.filterOp as FilterOp,
+                value: options.filterValue,
+              },
+            ],
+          }
+        : null;
+    const db = await getDb();
+    const capped = clampLimit(limit);
+    const off = clampOffset(offset);
+    const { rows, total } = await listPhysicalRows(db, slug, schema, {
+      limit: capped,
+      offset: off,
+      filterGroup,
+      sort,
+    });
+    const mapped = rows.map((r) => fromSqlRow(projectId, tableId, r));
+    const transformed: RowRecord[] = [];
+    for (const row of mapped) {
+      const hook = await executeHookPlugins(projectId, tableId, "afterRead", {
+        data: row.data,
+        rowId: row.id,
+        tableId,
+      });
+      if (hook.ok && hook.data && typeof hook.data === "object") {
+        transformed.push({ ...row, data: hook.data as Record<string, unknown> });
+      } else {
+        transformed.push(row);
+      }
+    }
+    return {
+      data: transformed,
+      meta: {
+        total,
+        limit: capped,
+        offset: off,
+        hasNext: off + transformed.length < total,
+        nextCursor: null,
+      } satisfies ListMeta,
+    };
+  }
+
   let rows = await loadAllRows(projectId, tableId);
   const sort: SortSpec = options.sortBy
     ? [{ field: options.sortBy, dir: options.sortDir === "desc" ? "desc" : "asc" }]
@@ -561,6 +738,31 @@ export const searchRows = async (
   const sort: SortSpec = Array.isArray(input.sort) ? input.sort : [];
   const filter = isFilterGroup(input.filter) ? input.filter : null;
 
+  const slug = await liveSlugForProject(projectId);
+  const schema = slug ? await asTableSchema(projectId, tableId) : null;
+  if (slug && schema && !input.cursor) {
+    const db = await getDb();
+    const { rows, total } = await listPhysicalRows(db, slug, schema, {
+      limit,
+      offset,
+      filterGroup: filter,
+      sort,
+    });
+    return {
+      ok: true as const,
+      data: rows.map((r) => fromSqlRow(projectId, tableId, r)),
+      meta: {
+        total,
+        limit,
+        offset,
+        hasNext: offset + rows.length < total,
+        nextCursor: null,
+        sort,
+        filter,
+      },
+    };
+  }
+
   let rows = await loadAllRows(projectId, tableId);
   if (filter) rows = rows.filter((r) => rowMatchesGroup(r, filter));
   rows = sortRows(rows, sort);
@@ -578,6 +780,14 @@ export const searchRows = async (
 };
 
 const getStoredRow = async (projectId: string, tableId: string, rowId: string) => {
+  const slug = await liveSlugForProject(projectId);
+  if (slug) {
+    const schema = await asTableSchema(projectId, tableId);
+    if (!schema) return null;
+    const db = await getDb();
+    const row = await getPhysicalRow(db, slug, schema, rowId);
+    return row ? fromSqlRow(projectId, tableId, row) : null;
+  }
   const db = await getDb();
   const row = await db.get<StoredRow>(
     "SELECT * FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
@@ -638,16 +848,7 @@ export const createRow = async (
   const id =
     typeof payload.id === "string" && UUID_RE.test(payload.id) ? payload.id : randomUUID();
   const now = new Date().toISOString();
-  const db = await getDb();
-  await db.run(
-    "INSERT INTO rows_meta (id, project_id, table_id, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-    id,
-    projectId,
-    tableId,
-    JSON.stringify(payload),
-    now,
-    now,
-  );
+  await persistInsert(projectId, tableId, id, payload, now);
 
   const created = await getRowById(projectId, tableId, id);
   await executeHookPlugins(projectId, tableId, "afterInsert", {
@@ -702,15 +903,7 @@ export const updateRow = async (
   }
 
   const now = new Date().toISOString();
-  const db = await getDb();
-  await db.run(
-    "UPDATE rows_meta SET data_json = ?, updated_at = ? WHERE id = ? AND project_id = ? AND table_id = ?",
-    JSON.stringify(payload),
-    now,
-    rowId,
-    projectId,
-    tableId,
-  );
+  await persistUpdate(projectId, tableId, rowId, payload, now);
 
   const updated = await getRowById(projectId, tableId, rowId);
   await executeHookPlugins(projectId, tableId, "afterUpdate", {
@@ -761,28 +954,12 @@ const applyFkDeletePlan = async (
   try {
     const now = new Date().toISOString();
     for (const u of plan.updates) {
-      const current = await db.get<StoredRow>(
-        "SELECT * FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
-        u.rowId,
-        projectId,
-        u.tableId,
-      );
+      const current = await getStoredRow(projectId, u.tableId, u.rowId);
       if (!current) continue;
-      const data = { ...(JSON.parse(current.data_json) as Record<string, unknown>), ...u.patch };
-      await db.run(
-        "UPDATE rows_meta SET data_json = ?, updated_at = ? WHERE id = ?",
-        JSON.stringify(data),
-        now,
-        current.id,
-      );
+      await persistUpdate(projectId, u.tableId, u.rowId, { ...current.data, ...u.patch }, now);
     }
     for (const d of plan.deletes) {
-      await db.run(
-        "DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
-        d.rowId,
-        projectId,
-        d.tableId,
-      );
+      await persistDelete(projectId, d.tableId, d.rowId);
     }
     await db.exec("COMMIT");
   } catch (error) {
@@ -814,14 +991,7 @@ export const deleteRow = async (projectId: string, tableId: string, rowId: strin
 
   const relations = await listRelations(projectId);
   if (relations.length === 0) {
-    const db = await getDb();
-    const result = await db.run(
-      "DELETE FROM rows_meta WHERE id = ? AND project_id = ? AND table_id = ?",
-      rowId,
-      projectId,
-      tableId,
-    );
-    const deleted = (result.changes ?? 0) > 0;
+    const deleted = await persistDelete(projectId, tableId, rowId);
     if (deleted) {
       await executeHookPlugins(projectId, tableId, "afterDelete", {
         data: existing.data,
@@ -943,16 +1113,7 @@ export const bulkInsertRows = async (
     const id =
       typeof payload.id === "string" && UUID_RE.test(payload.id) ? payload.id : randomUUID();
     const now = new Date().toISOString();
-    const db = await getDb();
-    await db.run(
-      "INSERT INTO rows_meta (id, project_id, table_id, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-      id,
-      projectId,
-      tableId,
-      JSON.stringify(payload),
-      now,
-      now,
-    );
+    await persistInsert(projectId, tableId, id, payload, now);
     existingRows.push({
       id,
       projectId,

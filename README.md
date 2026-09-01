@@ -7,13 +7,13 @@ CSV içeri/dışarı aktar, PostgreSQL/MySQL/SQLite SQL üret — sonra üzerind
 **dinamik veya generated REST API** ve **admin paneli** yayımla. Hepsi tek bir
 SQLite dosyası, sıfır cloud bağımlılığı.
 
-**Dürüst tavan:** Studio satırları gerçek SQL tablosu değil; `rows_meta.data_json` içinde JSON tutulur, filtre/sıralama bellek içindedir. Codegen ZIP ayrı bir Node+SQLite projesi üretir (gerçek tablolar). GraphQL backend’de vardır, Studio UI yoktur (deneysel). Masaüstü (Tauri) yok — ürün lokal/self-host tarayıcıdır.
+**Dürüst tavan:** Yayınlanmamış projede satırlar `rows_meta.data_json` (JSON). REST açılınca (publish) gerçek SQLite tabloları oluşur; Studio Rows ve `api-runtime` aynı tabloları kullanır. Codegen ZIP aynı kolon DDL’ini ayrı bir dosyada, öneksiz tablo adıyla üretir. Milyon satır / çok kiracılı SaaS yok. GraphQL backend’de vardır, Studio UI yoktur (deneysel). Masaüstü (Tauri) yok — ürün lokal/self-host tarayıcıdır.
 
 Windows: `C:\Windows\System32\npm` stub’ını kullanmayın; Node.js kurulumundaki `npm.cmd` ile çalıştırın. Port kontrolü: `npm run doctor`.
 
 [![CI](https://github.com/osmanhorasan/DBCREATE/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 ![node](https://img.shields.io/badge/node-20%20%7C%2022-brightgreen)
-![version](https://img.shields.io/badge/version-0.9.0-blue)
+![version](https://img.shields.io/badge/version-0.9.1-blue)
 ![license](https://img.shields.io/badge/license-Proprietary-lightgrey)
 
 ---

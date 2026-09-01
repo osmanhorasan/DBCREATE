@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getDb } from "../../db/sqlite";
+import { loadAllRows } from "../data/data.service";
 import { Dialect, TYPE_MAPS, quoteIdentifier, mapType } from "./generators/sql.generator";
 
 type TableMeta = {
@@ -15,10 +16,6 @@ type ColumnMeta = {
   is_unique: number;
   default_value: string | null;
   sort_order: number;
-};
-
-type RowMeta = {
-  data_json: string;
 };
 
 type RelationMeta = {
@@ -174,11 +171,7 @@ export const exportAsJson = async (projectId: string) => {
       projectId,
       table.id,
     );
-    const rows = await db.all<RowMeta[]>(
-      "SELECT data_json FROM rows_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC",
-      projectId,
-      table.id,
-    );
+    const rowRecords = await loadAllRows(projectId, table.id);
     const indexes = await db.all<IndexMeta[]>(
       "SELECT name, column_ids_json, is_unique FROM indexes_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC",
       projectId,
@@ -196,7 +189,7 @@ export const exportAsJson = async (projectId: string) => {
         defaultValue: c.default_value,
         sortOrder: c.sort_order,
       })),
-      rows: rows.map((r) => JSON.parse(r.data_json) as Record<string, unknown>),
+      rows: rowRecords.map((r) => r.data),
       indexes: indexes.map((idx) => ({
         name: idx.name,
         columnIds: JSON.parse(idx.column_ids_json) as string[],
@@ -317,14 +310,9 @@ export const exportAsSql = async (
         projectId,
         table.id,
       );
-      const rows = await db.all<RowMeta[]>(
-        "SELECT data_json FROM rows_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC",
-        projectId,
-        table.id,
-      );
-      for (const row of rows) {
-        const data = JSON.parse(row.data_json) as Record<string, unknown>;
-        const insertSql = generateInsertSql(dialect, table.name, columns, data);
+      const rowRecords = await loadAllRows(projectId, table.id);
+      for (const row of rowRecords) {
+        const insertSql = generateInsertSql(dialect, table.name, columns, row.data);
         if (insertSql) {
           statements.push(insertSql);
         }
@@ -436,7 +424,6 @@ export async function* streamSqlExport(
   }
 
   if (withData) {
-    const batchSize = 200;
     for (const table of tables) {
       const columns = await db.all<ColumnMeta[]>(
         `SELECT name, type, nullable, is_primary, is_unique, default_value, sort_order
@@ -444,23 +431,10 @@ export async function* streamSqlExport(
         projectId,
         table.id,
       );
-      let offset = 0;
-      while (true) {
-        const batch = await db.all<RowMeta[]>(
-          "SELECT data_json FROM rows_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC LIMIT ? OFFSET ?",
-          projectId,
-          table.id,
-          batchSize,
-          offset,
-        );
-        if (batch.length === 0) break;
-        for (const row of batch) {
-          const data = JSON.parse(row.data_json) as Record<string, unknown>;
-          const insertSql = generateInsertSql(dialect, table.name, columns, data);
-          if (insertSql) yield `${insertSql}\n`;
-        }
-        if (batch.length < batchSize) break;
-        offset += batchSize;
+      const rowRecords = await loadAllRows(projectId, table.id);
+      for (const row of rowRecords) {
+        const insertSql = generateInsertSql(dialect, table.name, columns, row.data);
+        if (insertSql) yield `${insertSql}\n`;
       }
       yield "\n";
     }
@@ -509,23 +483,9 @@ export async function* streamCsvExport(
     const headers = columns.map((c) => c.name);
     yield `${headers.join(",")}\n`;
 
-    const batchSize = 500;
-    let offset = 0;
-    while (true) {
-      const batch = await db.all<RowMeta[]>(
-        "SELECT data_json FROM rows_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC LIMIT ? OFFSET ?",
-        projectId,
-        table.id,
-        batchSize,
-        offset,
-      );
-      if (batch.length === 0) break;
-      for (const row of batch) {
-        const data = JSON.parse(row.data_json) as Record<string, unknown>;
-        yield `${headers.map((header) => csvEscape(data[header])).join(",")}\n`;
-      }
-      if (batch.length < batchSize) break;
-      offset += batchSize;
+    const rowRecords = await loadAllRows(projectId, table.id);
+    for (const row of rowRecords) {
+      yield `${headers.map((header) => csvEscape(row.data[header])).join(",")}\n`;
     }
   }
 }
@@ -549,16 +509,12 @@ export const exportAsCsv = async (projectId: string) => {
       projectId,
       table.id,
     );
-    const rows = await db.all<RowMeta[]>(
-      "SELECT data_json FROM rows_meta WHERE project_id = ? AND table_id = ? ORDER BY created_at ASC",
-      projectId,
-      table.id,
-    );
+    const rowRecords = await loadAllRows(projectId, table.id);
 
     const headers = columns.map((c) => c.name);
     const lines = [headers.join(",")];
-    for (const row of rows) {
-      const data = JSON.parse(row.data_json) as Record<string, unknown>;
+    for (const row of rowRecords) {
+      const data = row.data;
       const line = headers
         .map((header) => {
           const value = data[header];
