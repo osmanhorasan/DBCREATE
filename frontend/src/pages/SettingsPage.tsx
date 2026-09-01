@@ -193,14 +193,7 @@ export function SettingsPage() {
                       : "hover:bg-accent hover:text-accent-foreground",
                   )}
                 >
-                  <span>
-                    {LOCALE_LABEL[code]}
-                    {(code === "de" || code === "es") && (
-                      <span className="ml-1 text-[10px] uppercase text-muted-foreground">
-                        {t("settings.language.partial")}
-                      </span>
-                    )}
-                  </span>
+                  <span>{LOCALE_LABEL[code]}</span>
                   <span className="font-mono text-xs uppercase text-muted-foreground">
                     {code}
                   </span>

@@ -1,7 +1,6 @@
-/** Experimental: no Studio UI. REST is the supported public surface. */
 import { Router } from "express";
 import { z } from "zod";
-import { executeGraphQL } from "./graphql.service";
+import { executeGraphQL, getGraphQlSdl } from "./graphql.service";
 import { ok } from "../../shared/response";
 
 const graphqlSchema = z.object({
@@ -15,15 +14,25 @@ const paramsSchema = z.object({
 
 export const graphqlRouter = Router({ mergeParams: true });
 
+graphqlRouter.get("/schema", async (req, res, next) => {
+  try {
+    const { projectId } = paramsSchema.parse(req.params);
+    const sdl = await getGraphQlSdl(projectId);
+    return res.json(ok({ sdl }));
+  } catch (error) {
+    return next(error);
+  }
+});
+
 graphqlRouter.post("/", async (req, res, next) => {
   try {
     const { projectId } = paramsSchema.parse(req.params);
     const { query, variables } = graphqlSchema.parse(req.body);
     const result = await executeGraphQL(projectId, query, variables);
     if (result.errors) {
-      return res.status(400).json(ok({ errors: result.errors }));
+      return res.status(200).json(ok({ data: null, errors: result.errors }));
     }
-    return res.json(ok(result.data));
+    return res.json(ok({ data: result.data, errors: null }));
   } catch (error) {
     return next(error);
   }

@@ -1,7 +1,9 @@
 import {
   buildAddColumnSql,
+  buildAlterColumnSql,
   buildProjectDdl,
   physicalTableName,
+  pgColumnDrift,
   quoteIdent,
   sqliteColumnDriftWarnings,
   userColumns,
@@ -71,6 +73,7 @@ export const publishProject = async (projectId: string): Promise<PublishResult |
   if (!schema) return { ok: false, error: "API yapilandirmasi bulunamadi." };
 
   const db = await getDb();
+  const dialect = db.dialect;
   const existing = await getPublishState(projectId);
   if (!existing) return { ok: false, error: "API yapilandirmasi bulunamadi." };
 
@@ -82,7 +85,7 @@ export const publishProject = async (projectId: string): Promise<PublishResult |
     schema.tables,
     schema.relations,
     tableIndexes,
-    { physicalNames: true },
+    { physicalNames: true, dialect },
   );
 
   if (!firstPublish) {
@@ -130,10 +133,19 @@ export const collectPhysicalSchemaWarnings = async (projectId: string): Promise<
   const schema = await getRuntimeSchemaForProject(projectId);
   if (!schema) return [];
   const warnings: string[] = [];
+  const db = await getDb();
   for (const table of schema.tables) {
     const info = await loadPragmaColumns(physicalTableName(slug, table.name));
     if (info.length === 0) continue;
-    warnings.push(...sqliteColumnDriftWarnings(table, info));
+    if (db.dialect === "postgres") {
+      for (const drift of pgColumnDrift(table, info)) {
+        warnings.push(
+          `${table.name}.${drift.column.name}: ${drift.kind === "type" ? `tip ${drift.have} → ${drift.want}` : "NULL kisiti"} (Postgres ALTER uygulanacak).`,
+        );
+      }
+    } else {
+      warnings.push(...sqliteColumnDriftWarnings(table, info));
+    }
   }
   return warnings;
 };
@@ -143,22 +155,36 @@ const applySchemaDiff = async (
   tables: TableSchema[],
 ): Promise<{ warnings: string[] }> => {
   const warnings: string[] = [];
+  const db = await getDb();
   for (const table of tables) {
     const phys = physicalTableName(slug, table.name);
     const info = await loadPragmaColumns(phys);
     if (info.length === 0) continue;
-    warnings.push(...sqliteColumnDriftWarnings(table, info));
+    if (db.dialect === "sqlite") {
+      warnings.push(...sqliteColumnDriftWarnings(table, info));
+    }
     const have = new Set(info.map((c) => c.name));
     for (const col of userColumns(table)) {
       if (have.has(col.name)) continue;
-      const sql = buildAddColumnSql(slug, table, col, { physicalNames: true });
+      const sql = buildAddColumnSql(slug, table, col, { physicalNames: true, dialect: db.dialect });
       try {
-        const db = await getDb();
         await db.exec(sql);
       } catch (err) {
         warnings.push(
           `${table.name}.${col.name}: ALTER TABLE ADD COLUMN basarisiz (${err instanceof Error ? err.message : "hata"}).`,
         );
+      }
+    }
+    if (db.dialect === "postgres") {
+      for (const drift of pgColumnDrift(table, info)) {
+        const sql = buildAlterColumnSql(slug, table, drift.column, drift.kind, { physicalNames: true });
+        try {
+          await db.exec(sql);
+        } catch (err) {
+          warnings.push(
+            `${table.name}.${drift.column.name}: ALTER COLUMN basarisiz (${err instanceof Error ? err.message : "hata"}).`,
+          );
+        }
       }
     }
   }
@@ -195,7 +221,7 @@ const copyJsonRows = async (
       const values: unknown[] = [row.id, row.created_at, row.updated_at];
       for (const c of cols) {
         const v = data[c.name];
-        values.push(v === undefined ? null : encodeCell(c, v));
+        values.push(v === undefined ? null : encodeCell(c, v, db.dialect));
       }
       await db.run(insertSql, ...values);
       copied += 1;

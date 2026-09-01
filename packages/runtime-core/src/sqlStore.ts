@@ -3,6 +3,7 @@ import type { ParsedFilter, ParsedSort } from "./query";
 import { physicalTableName, quoteIdent, userColumns } from "./sqliteDdl";
 
 export type MiniDb = {
+  dialect?: "sqlite" | "postgres";
   exec: (sql: string) => Promise<unknown>;
   run: (sql: string, ...params: unknown[]) => Promise<unknown>;
   get: <T>(sql: string, ...params: unknown[]) => Promise<T | undefined>;
@@ -24,12 +25,18 @@ const sqlCol = (field: string): string | null => {
   return field;
 };
 
-export const encodeCell = (column: ColumnSchema | { type: string }, value: unknown): unknown => {
+export const encodeCell = (
+  column: ColumnSchema | { type: string },
+  value: unknown,
+  dialect: "sqlite" | "postgres" = "sqlite",
+): unknown => {
   if (value === undefined) return undefined;
   if (value === null) return null;
   switch (column.type) {
-    case "bool":
-      return value === true || value === 1 || value === "1" || value === "true" ? 1 : 0;
+    case "bool": {
+      const b = value === true || value === 1 || value === "1" || value === "true";
+      return dialect === "postgres" ? b : b ? 1 : 0;
+    }
     case "int":
     case "bigint":
     case "decimal": {
@@ -243,7 +250,7 @@ export const insertPhysicalRow = async (
   const values: unknown[] = [row.id, row.createdAt, row.updatedAt];
   for (const c of cols) {
     const v = row.data[c.name];
-    values.push(v === undefined ? null : encodeCell(c, v));
+    values.push(v === undefined ? null : encodeCell(c, v, db.dialect ?? "sqlite"));
   }
   const name = quoteIdent(physicalTableName(slug, table.name));
   const placeholders = names.map(() => "?").join(", ");
@@ -267,7 +274,7 @@ export const updatePhysicalRow = async (
   for (const c of cols) {
     if (!(c.name in data)) continue;
     sets.push(`${quoteIdent(c.name)} = ?`);
-    values.push(encodeCell(c, data[c.name]));
+    values.push(encodeCell(c, data[c.name], db.dialect ?? "sqlite"));
   }
   values.push(rowId);
   const name = quoteIdent(physicalTableName(slug, table.name));

@@ -7,7 +7,7 @@ CSV içeri/dışarı aktar, PostgreSQL/MySQL/SQLite SQL üret — sonra üzerind
 **dinamik veya generated REST API** ve **admin paneli** yayımla. Hepsi tek bir
 SQLite dosyası, sıfır cloud bağımlılığı.
 
-**Dürüst tavan:** Yayınlanmamış projede satırlar `rows_meta.data_json` (JSON). REST açılınca (publish) gerçek SQLite tabloları oluşur; Studio Rows ve `api-runtime` aynı tabloları kullanır. Codegen ZIP aynı kolon DDL’ini ayrı bir dosyada, öneksiz tablo adıyla üretir. Milyon satır / çok kiracılı SaaS yok. GraphQL backend’de vardır, Studio UI yoktur (deneysel). Masaüstü (Tauri) yok — ürün lokal/self-host tarayıcıdır.
+**Dürüst tavan:** Yayınlanmamış projede satırlar `rows_meta.data_json` (JSON). REST açılınca (publish) gerçek SQLite tabloları oluşur; Studio Rows ve `api-runtime` aynı tabloları kullanır. Codegen ZIP aynı kolon DDL’ini ayrı bir dosyada, öneksiz tablo adıyla üretir. Milyon satır / çok kiracılı SaaS yok. GraphQL Studio sayfası deneyseldir (REST öncelikli). İsteğe bağlı `DATABASE_URL` ile Postgres runtime. Masaüstü (Tauri) yok — ürün lokal/self-host tarayıcıdır.
 
 Windows: `C:\Windows\System32\npm` stub’ını kullanmayın; Node.js kurulumundaki `npm.cmd` ile çalıştırın. Port/`API_KEY`/`DATA_KEY`: `npm run doctor` (ilk kurulum: `npm run doctor -- --init`).
 

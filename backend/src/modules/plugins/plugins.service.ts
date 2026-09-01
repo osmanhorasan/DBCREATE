@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import vm from "node:vm";
+import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { getDb } from "../../db/sqlite";
 import { env } from "../../config/env";
 import type { PluginHook, PluginRow } from "./plugins.schema";
@@ -129,10 +130,16 @@ const escapeSandbox = (code: string): boolean => {
   return false;
 };
 
-export const executePlugin = (
+const WORKER_PATH = path.join(__dirname, "pluginWorker.js");
+const PLUGIN_TIMEOUT_MS = 5000;
+
+const serializeCtx = (context: PluginContext): PluginContext =>
+  JSON.parse(JSON.stringify(context)) as PluginContext;
+
+export const executePlugin = async (
   code: string,
   context: PluginContext,
-): { ok: true; data?: unknown } | { ok: false; error: string } => {
+): Promise<{ ok: true; data?: unknown } | { ok: false; error: string }> => {
   if (!env.pluginEnabled) {
     return { ok: false, error: "Plugin execution is disabled (PLUGIN_ENABLED=false)" };
   }
@@ -140,20 +147,48 @@ export const executePlugin = (
     return { ok: false, error: "Plugin code contains forbidden patterns" };
   }
 
+  let ctx: PluginContext;
   try {
-    const sandbox: Record<string, unknown> = {
-      ctx: { ...context },
-      __result: undefined,
-    };
-    const script = new vm.Script(
-      `"use strict"; __result = (function(ctx){\n${code}\n})(ctx);`,
-    );
-    const vmContext = vm.createContext(sandbox);
-    script.runInContext(vmContext, { timeout: 5000 });
-    return { ok: true, data: sandbox.__result };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    ctx = serializeCtx(context);
+  } catch {
+    return { ok: false, error: "Plugin context could not be serialized" };
   }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let worker: Worker | undefined;
+    const timer = setTimeout(() => {
+      finish({ ok: false, error: "Plugin execution timed out" });
+    }, PLUGIN_TIMEOUT_MS);
+
+    const finish = (result: { ok: true; data?: unknown } | { ok: false; error: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void worker?.terminate();
+      resolve(result);
+    };
+
+    try {
+      worker = new Worker(WORKER_PATH, { workerData: { code, ctx } });
+    } catch (err) {
+      finish({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+
+    worker.once("message", (msg: { ok?: boolean; data?: unknown; error?: string }) => {
+      if (msg && msg.ok) finish({ ok: true, data: msg.data });
+      else finish({ ok: false, error: typeof msg?.error === "string" ? msg.error : "Plugin failed" });
+    });
+    worker.once("error", (err) => {
+      finish({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    });
+    worker.once("exit", (exitCode) => {
+      if (!settled && exitCode !== 0) {
+        finish({ ok: false, error: `Plugin worker exited (${exitCode})` });
+      }
+    });
+  });
 };
 
 export const executeHookPlugins = async (
@@ -166,7 +201,7 @@ export const executeHookPlugins = async (
   let currentCtx = { ...context, tableId };
 
   for (const plugin of plugins) {
-    const result = executePlugin(plugin.code, currentCtx);
+    const result = await executePlugin(plugin.code, currentCtx);
     if (!result.ok) return result;
 
     if ((hook === "beforeInsert" || hook === "beforeUpdate" || hook === "afterRead") && result.data && typeof result.data === "object") {

@@ -32,6 +32,7 @@ export const env = {
   port: intFromEnv("API_RUNTIME_PORT", 3100),
   host: process.env.API_RUNTIME_HOST ?? "127.0.0.1",
   sqlitePath: process.env.SQLITE_PATH || "../backend/data/nocode.db",
+  databaseUrl: (process.env.DATABASE_URL || "").trim(),
   migrationsDir: process.env.MIGRATIONS_DIR || "",
   jwtTtlSeconds: intFromEnv("API_RUNTIME_TOKEN_TTL", 60 * 60),
   jwtRefreshTtlSeconds: intFromEnv(

@@ -37,6 +37,7 @@ export const env = {
   metricsToken: process.env.METRICS_TOKEN || "",
   dataKey: process.env.DATA_KEY || process.env.API_KEY || "",
   pluginEnabled: parseBool(process.env.PLUGIN_ENABLED, true),
+  databaseUrl: (process.env.DATABASE_URL || "").trim(),
   // OAuth
   oauthGoogleClientId: process.env.OAUTH_GOOGLE_CLIENT_ID || "",
   oauthGoogleClientSecret: process.env.OAUTH_GOOGLE_CLIENT_SECRET || "",

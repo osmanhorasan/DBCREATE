@@ -46,6 +46,9 @@ const RelationsPage = lazy(() =>
 const RestApiPage = lazy(() =>
   import("@/pages/RestApiPage").then((m) => ({ default: m.RestApiPage })),
 );
+const GraphQLPage = lazy(() =>
+  import("@/pages/GraphQLPage").then((m) => ({ default: m.GraphQLPage })),
+);
 const AdminPanelPage = lazy(() =>
   import("@/pages/AdminPanelPage").then((m) => ({ default: m.AdminPanelPage })),
 );
@@ -103,6 +106,7 @@ export default function App() {
                   <Route path="relations" element={<RelationsPage />} />
                   <Route path="export" element={<ExportPage />} />
                   <Route path="rest-api" element={<RestApiPage />} />
+                  <Route path="graphql" element={<GraphQLPage />} />
                   <Route path="admin-panel" element={<AdminPanelPage />} />
                   <Route path="webhooks" element={<WebhooksPage />} />
                   <Route path="views" element={<ViewsPage />} />

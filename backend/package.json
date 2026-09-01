@@ -5,7 +5,7 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
-    "build": "tsc && node -e \"require('fs').cpSync('src/db/migrations','dist/db/migrations',{recursive:true})\"",
+    "build": "tsc && node -e \"require('fs').cpSync('src/db/migrations','dist/db/migrations',{recursive:true}); require('fs').mkdirSync('dist/modules/plugins',{recursive:true}); require('fs').copyFileSync('src/modules/plugins/pluginWorker.js','dist/modules/plugins/pluginWorker.js')\"",
     "start": "node dist/server.js",
     "smoke:ps": "powershell -ExecutionPolicy Bypass -File ./scripts/smoke-test.ps1",
     "codegen:quality-gate": "ts-node-dev --transpile-only --no-notify ./scripts/codegen-quality-gate.ts",

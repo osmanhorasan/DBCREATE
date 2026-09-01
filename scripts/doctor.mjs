@@ -214,16 +214,28 @@ export const runDoctor = async ({
     fail("backend/data yazılamıyor");
   }
 
-  const sqliteRel =
-    readEnvKey(runtimeEnv, "SQLITE_PATH") ??
-    readEnvKey(runtimeExample, "SQLITE_PATH") ??
-    "../backend/data/nocode.db";
-  const runtimeDbDir = path.dirname(path.resolve(path.join(root, "api-runtime"), sqliteRel));
-  try {
-    ensureDirWritable(runtimeDbDir);
-    ok(`api-runtime SQLite dizini yazılabilir (${path.relative(root, runtimeDbDir) || "."})`);
-  } catch {
-    fail("api-runtime SQLite dizini yazılamıyor");
+  const databaseUrl =
+    readEnvKey(backendEnv, "DATABASE_URL") ?? readEnvKey(runtimeEnv, "DATABASE_URL");
+  const runtimeDatabaseUrl = readEnvKey(runtimeEnv, "DATABASE_URL");
+  if (databaseUrl) {
+    ok("DATABASE_URL tanımlı (Postgres runtime; SQLite atlanır)");
+    if (databaseUrl && runtimeDatabaseUrl && databaseUrl !== runtimeDatabaseUrl) {
+      warn("backend ve api-runtime DATABASE_URL farklı — aynı bağlantıyı kullanın.");
+    } else if (databaseUrl && !runtimeDatabaseUrl) {
+      warn("api-runtime/.env DATABASE_URL yok; runtime SQLite'a düşer.");
+    }
+  } else {
+    const sqliteRel =
+      readEnvKey(runtimeEnv, "SQLITE_PATH") ??
+      readEnvKey(runtimeExample, "SQLITE_PATH") ??
+      "../backend/data/nocode.db";
+    const runtimeDbDir = path.dirname(path.resolve(path.join(root, "api-runtime"), sqliteRel));
+    try {
+      ensureDirWritable(runtimeDbDir);
+      ok(`api-runtime SQLite dizini yazılabilir (${path.relative(root, runtimeDbDir) || "."})`);
+    } catch {
+      fail("api-runtime SQLite dizini yazılamıyor");
+    }
   }
 
   return failed ? 1 : 0;
